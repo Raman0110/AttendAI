@@ -9,4 +9,6 @@ class AttendanceStatus(str, Enum):
 
 class UserRole(str, Enum):
     ADMIN = "admin"
+    TEACHER = "teacher"
+    STAFF = "staff"
     SUPER_ADMIN = "super_admin"

@@ -1,33 +1,34 @@
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker, Session, scoped_session
-from sqlalchemy.ext.declarative import declarative_base
 from typing import Generator
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
+
 from app.core.config import get_settings
 
 settings = get_settings()
 
-# Engine (like connection string)
 engine = create_engine(
     settings.DATABASE_URL,
     pool_size=10,
     max_overflow=20,
-    pool_pre_ping=True,
-    echo=settings.DEBUG
+    pool_pre_ping=True,  
+    echo=settings.DEBUG  
 )
 
-# Session factory
-SessionLocal = scoped_session(
-    sessionmaker(autocommit=False, autoflush=False, bind=engine)
-)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Base for all models (like DbContext base)
 Base = declarative_base()
 
-
 def get_db() -> Generator[Session, None, None]:
-    """Get database session (scoped per request)."""
-    db = SessionLocal()
+    """
+    FastAPI dependency that yields one DB session per request.
+    Rolls back automatically on any unhandled exception.
+    """
+    db: Session = SessionLocal()
     try:
         yield db
+    except Exception:
+        db.rollback()  
+        raise
     finally:
-        db.close()
+        db.close()  
