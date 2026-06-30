@@ -50,3 +50,23 @@ class UnauthorizedException(AppException):
         details: dict[str, Any] | None = None,
     ):
         super().__init__(message, 401, details)
+
+
+class RecordNotFound(AppException):
+    """Exception raised when a record is not found."""
+    def __init__(
+        self,
+        message: str = "Record not found",
+        details: dict[str, Any] | None = None,
+    ):
+        super().__init__(message, 404, details)
+
+
+class DuplicateRecord(AppException):
+    """Exception raised when a duplicate record already exists."""
+    def __init__(
+        self,
+        message: str = "Record already exists",
+        details: dict[str, Any] | None = None,
+    ):
+        super().__init__(message, 409, details)

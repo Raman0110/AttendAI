@@ -13,6 +13,9 @@ from app.shared.schemas.auth_schema import (
     UserUpdate,
     Token,
     UserLogin,
+    StudentRegister,
+    StudentLogin,
+    StudentResponse,
     ChangePassword,
     ResetPassword
 )
@@ -34,6 +37,30 @@ def login(
 ):
     """Login user and get access token."""
     result = service.login(db, payload.username, payload.password)
+    return Token(**result)
+
+@router.post("/student/register", response_model=ApiResponse[StudentResponse], status_code=status.HTTP_201_CREATED)
+def student_register(payload: StudentRegister, db: Session = Depends(get_db)):
+    """Register a new student with full name, semester, program, email and password."""
+    user = service.student_register(db, payload)
+    student_response = StudentResponse(
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        semester_id=user.semester_id,
+        program_id=user.program_id,
+        is_active=user.is_active,
+        created_at=user.created_at
+    )
+    return ApiResponse(data=student_response, message="Student registered successfully")
+
+@router.post("/student/login", response_model=Token)
+def student_login(
+    payload: StudentLogin,
+    db: Session = Depends(get_db)
+):
+    """Login student by email and get access token."""
+    result = service.student_login(db, payload.email, payload.password)
     return Token(**result)
 
 @router.get("/me", response_model=ApiResponse[UserResponse])
@@ -66,8 +93,9 @@ def update_current_user(
         current_user.full_name = payload.full_name
     
     if payload.role and current_user.is_superuser:
-        current_user.role = payload.role
-    
+        role = service.resolve_role(db, payload.role)
+        service.replace_role(db, current_user, role)
+
     db.commit()
     db.refresh(current_user)
     return ApiResponse(data=current_user, message="User updated successfully")
@@ -132,7 +160,8 @@ def update_user(
     if payload.full_name is not None:
         user.full_name = payload.full_name
     if payload.role is not None:
-        user.role = payload.role
+        role = service.resolve_role(db, payload.role)
+        service.replace_role(db, user, role)
     if payload.is_active is not None:
         user.is_active = payload.is_active
     

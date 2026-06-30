@@ -10,13 +10,18 @@ from fastapi.security import OAuth2PasswordBearer
 from app.core.database import get_db
 
 from app.api.repositories.user_repository import UserRepository
+from app.api.repositories.role_repository import RoleRepository
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundException, ConflictException, UnauthorizedException
 from app.core.unit_of_work import UnitOfWork
 from app.models.user import User
-from app.shared.schemas.auth_schema import UserCreate, UserUpdate, TokenData
+from app.models.role import Role
+from app.models.user_role import UserRole
+from app.shared.schemas.auth_schema import UserCreate, UserUpdate, TokenData, StudentRegister
 
 settings = get_settings()
+
+DEFAULT_ROLE_NAME = "student"
 
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
@@ -27,7 +32,33 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 class AuthService:
     def __init__(self):
         self._user_repo = UserRepository()
+        self._role_repo = RoleRepository()
         self._settings = settings
+
+    def resolve_role(self, db: Session, role_name: Optional[str]) -> Role:
+        """Look up a role by name in the roles table. Falls back to the default role if none given."""
+        name = (role_name or DEFAULT_ROLE_NAME).strip().lower()
+        role = self._role_repo.get_by_name(db, name)
+        if not role:
+            raise NotFoundException(f"Role '{name}' not found")
+        return role
+
+    def assign_role(self, db: Session, user: User, role: Role) -> None:
+        """Link a user to a role via the user_role table."""
+        db.add(UserRole(user_id=user.id, role_id=role.id))
+        db.flush()
+
+    def replace_role(self, db: Session, user: User, role: Role) -> None:
+        """Soft-delete the user's current role link(s) and assign a new one."""
+        existing_links = (
+            db.query(UserRole)
+            .filter(UserRole.user_id == user.id, UserRole.is_deleted == False)
+            .all()
+        )
+        for link in existing_links:
+            link.is_deleted = True
+        self.assign_role(db, user, role)
+        db.expire(user, ["roles"])
 
     def hash_password(self, password: str) -> str:
         """Hash a password."""
@@ -94,22 +125,24 @@ class AuthService:
         # Check if username exists
         if self._user_repo.get_by_username(db, payload.username):
             raise ConflictException(f"Username '{payload.username}' already exists")
-        
+
         # Check if email exists
         if self._user_repo.get_by_email(db, payload.email):
             raise ConflictException(f"Email '{payload.email}' already exists")
+
+        role = self.resolve_role(db, payload.role)
 
         user = User(
             username=payload.username,
             email=payload.email,
             full_name=payload.full_name,
             password_hash=self.hash_password(payload.password),
-            role=payload.role,
             is_active=True
         )
 
         with UnitOfWork(db) as uow:
             self._user_repo.add(db, user)
+            self.assign_role(db, user, role)
             uow.commit()
 
         return user
@@ -153,6 +186,66 @@ class AuthService:
             uow.commit()
         
         return True
+
+    def student_register(self, db: Session, payload: StudentRegister) -> User:
+        """Register a new student."""
+        # Check if email already exists
+        if self._user_repo.get_by_email(db, payload.email):
+            raise ConflictException(f"Email '{payload.email}' already exists")
+        
+        # Generate username from email (remove domain part and make unique if needed)
+        base_username = payload.email.split("@")[0].lower()
+        username = base_username
+        counter = 1
+        
+        # Ensure username is unique
+        while self._user_repo.get_by_username(db, username):
+            username = f"{base_username}{counter}"
+            counter += 1
+
+        role = self.resolve_role(db, DEFAULT_ROLE_NAME)
+
+        # Create new student user
+        user = User(
+            username=username,
+            email=payload.email,
+            full_name=payload.full_name,
+            password_hash=self.hash_password(payload.password),
+            semester_id=payload.semester_id,
+            program_id=payload.program_id,
+            is_active=True
+        )
+
+        with UnitOfWork(db) as uow:
+            self._user_repo.add(db, user)
+            self.assign_role(db, user, role)
+            uow.commit()
+
+        return user
+
+    def student_login(self, db: Session, email: str, password: str) -> dict:
+        """Login student by email."""
+        user = self._user_repo.get_by_email(db, email)
+        if not user:
+            raise UnauthorizedException("Invalid email or password")
+        
+        if user.role != DEFAULT_ROLE_NAME:
+            raise UnauthorizedException("This endpoint is for students only")
+        
+        if not user.is_active:
+            raise UnauthorizedException("User is inactive")
+        
+        if not self.verify_password(password, user.password_hash):
+            raise UnauthorizedException("Invalid email or password")
+
+        # Create access token
+        access_token = self.create_access_token(user)
+        
+        return {
+            "access_token": access_token,
+            "token_type": "bearer",
+            "expires_in": self._settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        }
 
 async def get_current_user_dependency(
     db: Session = Depends(get_db),
