@@ -6,6 +6,8 @@ from app.api.services.semester_service import SemesterService
 from app.shared.api_response import ApiResponse
 from app.shared.schemas.semester_schema import SemesterCreate, SemesterUpdate, SemesterResponse
 from app.core.database import get_db
+from app.core.dependencies import get_current_active_user, require_role
+from app.models.user import User
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/v1/semesters", tags=["Semesters"])
@@ -20,7 +22,8 @@ def get_semester_service(db: Session = Depends(get_db)) -> SemesterService:
 @router.post("", response_model=ApiResponse[SemesterResponse], status_code=status.HTTP_201_CREATED)
 def create_semester(
     semester_data: SemesterCreate,
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(require_role(["admin"]))
 ):
     """Create a new semester"""
     try:
@@ -32,7 +35,8 @@ def create_semester(
 
 @router.get("", response_model=ApiResponse[List[SemesterResponse]])
 def get_all_semesters(
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(get_current_active_user)
 ):
     """Get all semesters"""
     try:
@@ -44,7 +48,8 @@ def get_all_semesters(
 
 @router.get("/active", response_model=ApiResponse[List[SemesterResponse]])
 def get_active_semesters(
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(get_current_active_user)
 ):
     """Get all active semesters"""
     try:
@@ -57,7 +62,8 @@ def get_active_semesters(
 @router.get("/{semester_id}", response_model=ApiResponse[SemesterResponse])
 def get_semester(
     semester_id: UUID,
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(get_current_active_user)
 ):
     """Get a specific semester by ID"""
     try:
@@ -71,7 +77,8 @@ def get_semester(
 def update_semester(
     semester_id: UUID,
     semester_data: SemesterUpdate,
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(require_role(["admin"]))
 ):
     """Update a semester"""
     try:
@@ -84,7 +91,8 @@ def update_semester(
 @router.delete("/{semester_id}", response_model=ApiResponse)
 def delete_semester(
     semester_id: UUID,
-    service: SemesterService = Depends(get_semester_service)
+    service: SemesterService = Depends(get_semester_service),
+    current_user: User = Depends(require_role(["admin"]))
 ):
     """Delete a semester"""
     try:

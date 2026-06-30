@@ -1,19 +1,19 @@
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 from app.api.services.auth_service import AuthService
 from app.core.database import get_db
 from app.models.user import User
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+bearer_scheme = HTTPBearer()
 
 async def get_current_user(
-    token: str = Depends(oauth2_scheme),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: Session = Depends(get_db)
 ) -> User:
     """Get current authenticated user."""
     auth_service = AuthService()
-    return await auth_service.get_current_user(db, token)
+    return await auth_service.get_current_user(db, credentials.credentials)
 
 async def get_current_active_user(
     current_user: User = Depends(get_current_user)

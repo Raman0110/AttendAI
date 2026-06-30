@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from passlib.context import CryptContext
 from jose import JWTError, jwt
 from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.database import get_db
 
@@ -26,8 +26,8 @@ DEFAULT_ROLE_NAME = "student"
 # Password hashing context
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
-# OAuth2 scheme
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
+# Bearer token scheme
+bearer_scheme = HTTPBearer()
 
 class AuthService:
     def __init__(self):
@@ -93,7 +93,7 @@ class AuthService:
             raise UnauthorizedException("Could not validate credentials")
 
     async def get_current_user(
-        self, db: Session, token: str = Depends(oauth2_scheme)
+        self, db: Session, token: str
     ) -> User:
         """Get current user from token."""
         token_data = self.decode_token(token)
@@ -249,10 +249,10 @@ class AuthService:
 
 async def get_current_user_dependency(
     db: Session = Depends(get_db),
-    token: str = Depends(oauth2_scheme)
+    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme)
 ):
     auth_service = AuthService()
-    return await auth_service.get_current_user(db, token)
+    return await auth_service.get_current_user(db, credentials.credentials)
 
 # Dependency to get current active user
 async def get_current_active_user_dependency(
