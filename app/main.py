@@ -1,7 +1,17 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.api.routers import student_router, attendance_router, face_encoding_router, auth_router, program_router, semester_router
 from app.core.config import get_settings
+
+from app.modules.face_encoding.FaceEncodingController import router as face_encoding_router
+from app.modules.attendance.AttendanceController import router as attendance_router
+from app.modules.auth.AuthController import router as auth_router
+from app.modules.dashboard.DashboardController import router as dashboard_router
+from app.modules.program.ProgramController import router as program_router
+from app.modules.semester.SemesterController import router as semester_router
+from app.modules.authorization.ModuleController import router as module_router
+from app.modules.authorization.PermissionController import router as permission_router
+from app.modules.authorization.ModulePermissionController import router as module_permission_router
+from app.modules.authorization.RoleModulePermissionController import router as role_module_permission_router
 
 settings = get_settings()
 
@@ -11,7 +21,6 @@ app = FastAPI(
     description="AttendAI - Face Recognition Attendance System"
 )
 
-# CORS middleware
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
@@ -20,13 +29,17 @@ app.add_middleware(
     allow_headers=settings.CORS_ALLOW_HEADERS,
 )
 
-# Include routers
-app.include_router(auth_router.router)
-app.include_router(student_router.router)
-app.include_router(face_encoding_router.router)
-app.include_router(attendance_router.router)
-app.include_router(program_router.router)
-app.include_router(semester_router.router)
+app.include_router(auth_router)
+app.include_router(face_encoding_router)
+app.include_router(attendance_router)
+app.include_router(dashboard_router)
+app.include_router(program_router)
+app.include_router(semester_router)
+app.include_router(module_router)
+app.include_router(permission_router)
+app.include_router(module_permission_router)
+app.include_router(role_module_permission_router)
+
 
 @app.get("/")
 def root():
@@ -35,6 +48,7 @@ def root():
         "version": settings.APP_VERSION,
         "docs": "/docs"
     }
+
 
 @app.get("/health")
 def health():

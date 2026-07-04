@@ -1,0 +1,50 @@
+from typing import Optional, List
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.core.base_repository import BaseRepository
+from app.modules.auth.Contracts.IAuthRepository import IAuthRepository
+from app.modules.auth.User import User
+
+
+class AuthRepository(BaseRepository[User], IAuthRepository):
+
+    def __init__(self):
+        super().__init__(User)
+
+    def get_by_username(self, db: Session, username: str) -> Optional[User]:
+        return (
+            db.query(User)
+            .filter(User.username == username, User.is_deleted == False)
+            .first()
+        )
+
+    def get_by_email(self, db: Session, email: str) -> Optional[User]:
+        return (
+            db.query(User)
+            .filter(User.email == email, User.is_deleted == False)
+            .first()
+        )
+
+    def get_active_users(self, db: Session) -> List[User]:
+        return (
+            db.query(User)
+            .filter(User.is_active == True, User.is_deleted == False)
+            .all()
+        )
+
+    def get_by_id(self, db: Session, id: UUID) -> Optional[User]:
+        return super().get_by_id(db, id)
+
+    def get_all(self, db: Session, skip: int = 0, limit: int = 100) -> List[User]:
+        return super().get_all(db, skip=skip, limit=limit)
+
+    def add(self, db: Session, entity: User) -> User:
+        return super().add(db, entity)
+
+    def update(self, db: Session, entity: User) -> User:
+        return super().update(db, entity)
+
+    def soft_delete(self, db: Session, entity: User) -> User:
+        return super().soft_delete(db, entity)
