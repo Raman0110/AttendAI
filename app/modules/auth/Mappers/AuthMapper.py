@@ -31,4 +31,8 @@ class AuthMapper:
             entity.full_name = dto.full_name
         if dto.is_active is not None:
             entity.is_active = dto.is_active
+        if dto.program_id is not None:
+            entity.program_id = dto.program_id
+        if dto.semester_id is not None:
+            entity.semester_id = dto.semester_id
         return entity

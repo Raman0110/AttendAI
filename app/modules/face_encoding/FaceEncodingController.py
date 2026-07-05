@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -24,7 +24,7 @@ service = FaceEncodingService()
 def get_by_user(
     user_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         encodings = service.get_by_user(db, user_id)
@@ -38,7 +38,7 @@ def get_by_user(
 def get_by_id(
     encoding_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         encoding = service.get_by_id(db, encoding_id)
@@ -52,7 +52,7 @@ def get_by_id(
 def create(
     payload: FaceEncodingCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         encoding = service.create(db, payload)
@@ -67,7 +67,7 @@ def update(
     encoding_id: UUID,
     payload: FaceEncodingUpdateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         encoding = service.update(db, encoding_id, payload)
@@ -81,7 +81,7 @@ def update(
 def delete(
     encoding_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.delete(db, encoding_id)

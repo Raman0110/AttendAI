@@ -26,6 +26,7 @@ class FaceEncodingMapper:
         return FaceEncodingResponseDto(
             id=entity.id,
             user_id=entity.user_id,
+            user_name=entity.user.full_name if entity.user else None,
             encoding=entity.encoding,
             image_count=entity.image_count,
             created_at=entity.created_at,

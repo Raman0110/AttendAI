@@ -1,0 +1,142 @@
+import logging
+
+from sqlalchemy.orm import Session
+
+from app.core.database import SessionLocal
+from app.core.security import hash_password
+from app.modules.auth.Role import Role
+from app.modules.auth.User import User
+from app.modules.auth.UserRole import UserRole
+from app.modules.program.Program import Program
+from app.modules.semester.Semester import Semester
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_ROLES = [
+    {"name": "admin", "description": "Administrator with full access"},
+    {"name": "student", "description": "Student with basic access"},
+    {"name": "teacher", "description": "Teacher with grading access"},
+]
+
+DEFAULT_ADMIN = {
+    "username": "admin",
+    "email": "admin@attendai.com",
+    "password": "admin123",
+    "full_name": "System Admin",
+}
+
+SAMPLE_PROGRAMS = [
+    {"name": "Computer Science", "code": "CS", "description": "Bachelor of Computer Science"},
+    {"name": "Information Technology", "code": "IT", "description": "Bachelor of Information Technology"},
+    {"name": "Software Engineering", "code": "SE", "description": "Bachelor of Software Engineering"},
+]
+
+SAMPLE_SEMESTERS = [
+    {"name": "Semester 1", "code": "SEM1", "description": "First Semester", "sort_order": 1},
+    {"name": "Semester 2", "code": "SEM2", "description": "Second Semester", "sort_order": 2},
+    {"name": "Semester 3", "code": "SEM3", "description": "Third Semester", "sort_order": 3},
+    {"name": "Semester 4", "code": "SEM4", "description": "Fourth Semester", "sort_order": 4},
+    {"name": "Semester 5", "code": "SEM5", "description": "Fifth Semester", "sort_order": 5},
+    {"name": "Semester 6", "code": "SEM6", "description": "Sixth Semester", "sort_order": 6},
+]
+
+
+def seed_roles(db: Session) -> dict[str, Role]:
+    roles = {}
+    for r in DEFAULT_ROLES:
+        existing = db.query(Role).filter(Role.name == r["name"], Role.is_deleted == False).first()
+        if existing:
+            roles[r["name"]] = existing
+            logger.info(f"Role '{r['name']}' already exists")
+        else:
+            role = Role(name=r["name"], description=r["description"])
+            db.add(role)
+            db.flush()
+            roles[r["name"]] = role
+            logger.info(f"Created role '{r['name']}'")
+    return roles
+
+
+def seed_admin(db: Session, roles: dict[str, Role]) -> None:
+    existing = db.query(User).filter(User.username == DEFAULT_ADMIN["username"], User.is_deleted == False).first()
+    if existing:
+        logger.info(f"Admin user '{DEFAULT_ADMIN['username']}' already exists")
+        return
+
+    admin = User(
+        username=DEFAULT_ADMIN["username"],
+        email=DEFAULT_ADMIN["email"],
+        password_hash=hash_password(DEFAULT_ADMIN["password"]),
+        full_name=DEFAULT_ADMIN["full_name"],
+        is_active=True,
+        is_superuser=True,
+    )
+    db.add(admin)
+    db.flush()
+
+    user_role = UserRole(user_id=admin.id, role_id=roles["admin"].id)
+    db.add(user_role)
+    db.flush()
+    logger.info(f"Created admin user '{DEFAULT_ADMIN['username']}'")
+
+
+def seed_programs(db: Session) -> dict[str, Program]:
+    programs = {}
+    for p in SAMPLE_PROGRAMS:
+        existing = db.query(Program).filter(Program.code == p["code"], Program.is_deleted == False).first()
+        if existing:
+            programs[p["code"]] = existing
+            logger.info(f"Program '{p['code']}' already exists")
+        else:
+            program = Program(name=p["name"], code=p["code"], description=p["description"])
+            db.add(program)
+            db.flush()
+            programs[p["code"]] = program
+            logger.info(f"Created program '{p['code']}'")
+    return programs
+
+
+def seed_semesters(db: Session, programs: dict[str, Program]) -> dict[str, Semester]:
+    semesters = {}
+    cs = programs.get("CS")
+    it = programs.get("IT")
+    se = programs.get("SE")
+    for s in SAMPLE_SEMESTERS:
+        existing = db.query(Semester).filter(Semester.code == s["code"], Semester.is_deleted == False).first()
+        if existing:
+            semesters[s["code"]] = existing
+            logger.info(f"Semester '{s['code']}' already exists")
+        else:
+            semester = Semester(
+                name=s["name"],
+                code=s["code"],
+                description=s["description"],
+                sort_order=s["sort_order"],
+            )
+            db.add(semester)
+            db.flush()
+            semesters[s["code"]] = semester
+            logger.info(f"Created semester '{s['code']}'")
+    return semesters
+
+
+def seed():
+    db = SessionLocal()
+    try:
+        roles = seed_roles(db)
+        seed_admin(db, roles)
+        programs = seed_programs(db)
+        semesters = seed_semesters(db, programs)
+        db.commit()
+        logger.info("Seed completed successfully")
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Seed failed: {e}")
+        raise
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
+    seed()

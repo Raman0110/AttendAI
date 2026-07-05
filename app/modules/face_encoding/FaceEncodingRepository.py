@@ -1,7 +1,7 @@
 from typing import Optional, List
 from uuid import UUID
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.base_repository import BaseRepository
 from app.modules.face_encoding.Contracts.IFaceEncodingRepository import IFaceEncodingRepository
@@ -16,6 +16,7 @@ class FaceEncodingRepository(BaseRepository[FaceEncoding], IFaceEncodingReposito
     def get_by_user(self, db: Session, user_id: UUID) -> List[FaceEncoding]:
         return (
             db.query(FaceEncoding)
+            .options(joinedload(FaceEncoding.user))
             .filter(FaceEncoding.user_id == user_id, FaceEncoding.is_deleted == False)
             .all()
         )
@@ -25,6 +26,14 @@ class FaceEncodingRepository(BaseRepository[FaceEncoding], IFaceEncodingReposito
             db.query(FaceEncoding)
             .filter(FaceEncoding.user_id == user_id, FaceEncoding.is_deleted == False)
             .first()
+        )
+
+    def get_all_active(self, db: Session) -> List[FaceEncoding]:
+        return (
+            db.query(FaceEncoding)
+            .options(joinedload(FaceEncoding.user))
+            .filter(FaceEncoding.is_deleted == False)
+            .all()
         )
 
     def get_by_id(self, db: Session, id: UUID) -> Optional[FaceEncoding]:

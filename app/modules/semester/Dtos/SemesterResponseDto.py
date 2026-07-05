@@ -12,6 +12,8 @@ class SemesterResponseDto(BaseModel):
     description: Optional[str] = None
     sort_order: Optional[int] = None
     is_active: bool
+    program_id: Optional[UUID] = None
+    program_name: Optional[str] = None
     created_date: datetime
     modified_date: datetime
 

@@ -30,6 +30,7 @@ class AttendanceMapper:
         return AttendanceResponseDto(
             id=entity.id,
             user_id=entity.user_id,
+            user_name=entity.user.full_name if entity.user else None,
             date=entity.date,
             time=entity.time,
             status=entity.status,

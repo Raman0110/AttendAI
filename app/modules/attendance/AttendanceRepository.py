@@ -2,11 +2,12 @@ from typing import Optional, List
 from uuid import UUID
 from datetime import date, datetime
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.core.base_repository import BaseRepository
 from app.modules.attendance.Contracts.IAttendanceRepository import IAttendanceRepository
 from app.modules.attendance.AttendanceRecord import AttendanceRecord
+from app.modules.auth.User import User
 
 
 class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceRepository):
@@ -17,6 +18,7 @@ class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceReposito
     def get_by_user(self, db: Session, user_id: UUID) -> List[AttendanceRecord]:
         return (
             db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
             .filter(AttendanceRecord.user_id == user_id, AttendanceRecord.is_deleted == False)
             .order_by(AttendanceRecord.date.desc())
             .all()
@@ -25,6 +27,7 @@ class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceReposito
     def get_by_user_and_date(self, db: Session, user_id: UUID, date: date) -> Optional[AttendanceRecord]:
         return (
             db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
             .filter(
                 AttendanceRecord.user_id == user_id,
                 AttendanceRecord.date == date,
@@ -36,6 +39,7 @@ class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceReposito
     def get_by_date(self, db: Session, date: date) -> List[AttendanceRecord]:
         return (
             db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
             .filter(AttendanceRecord.date == date, AttendanceRecord.is_deleted == False)
             .all()
         )
@@ -43,12 +47,39 @@ class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceReposito
     def get_by_date_range(self, db: Session, start_date: date, end_date: date) -> List[AttendanceRecord]:
         return (
             db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
             .filter(
                 AttendanceRecord.date >= start_date,
                 AttendanceRecord.date <= end_date,
                 AttendanceRecord.is_deleted == False,
             )
             .order_by(AttendanceRecord.date.desc())
+            .all()
+        )
+
+    def get_by_date_with_filters(
+        self, db: Session, date: date,
+        program_id: Optional[UUID] = None,
+        semester_id: Optional[UUID] = None,
+    ) -> List[AttendanceRecord]:
+        query = (
+            db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
+            .filter(AttendanceRecord.date == date, AttendanceRecord.is_deleted == False)
+        )
+        if program_id:
+            query = query.join(User, AttendanceRecord.user_id == User.id).filter(User.program_id == program_id)
+        if semester_id:
+            query = query.join(User, AttendanceRecord.user_id == User.id).filter(User.semester_id == semester_id)
+        return query.all()
+
+    def get_recent(self, db: Session, limit: int = 10) -> List[AttendanceRecord]:
+        return (
+            db.query(AttendanceRecord)
+            .options(joinedload(AttendanceRecord.user))
+            .filter(AttendanceRecord.is_deleted == False)
+            .order_by(AttendanceRecord.created_at.desc())
+            .limit(limit)
             .all()
         )
 
