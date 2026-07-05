@@ -1,0 +1,30 @@
+from typing import Optional
+from uuid import UUID
+
+from pydantic import BaseModel, EmailStr, Field
+
+
+class UserCreateRequestDto(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50)
+    email: EmailStr
+    full_name: str = Field(..., max_length=100)
+    password: str = Field(..., min_length=8)
+    role: Optional[str] = Field(None, description="Role name from the roles table")
+
+
+class UserLoginRequestDto(BaseModel):
+    username: str
+    password: str
+
+
+class ChangePasswordRequestDto(BaseModel):
+    current_password: str
+    new_password: str = Field(..., min_length=8)
+
+
+class UserUpdateRequestDto(BaseModel):
+    username: Optional[str] = Field(None, min_length=3, max_length=50)
+    email: Optional[EmailStr] = None
+    full_name: Optional[str] = Field(None, max_length=100)
+    role: Optional[str] = None
+    is_active: Optional[bool] = None

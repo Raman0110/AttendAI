@@ -3,7 +3,7 @@ annotated-types==0.7.0
 anyio==4.14.0
 click==8.4.1
 colorama==0.4.6
-fastapi==0.138.0
+fastapi==0.110.0
 h11==0.16.0
 httptools==0.8.0
 idna==3.18
@@ -14,7 +14,7 @@ pydantic-settings==2.12.0
 python-dotenv==1.2.2
 PyYAML==6.0.3
 SQLAlchemy==2.0.51
-starlette==1.3.1
+# starlette version managed by fastapi dependency
 typing_extensions==4.15.0
 typing-inspection==0.4.2
 uvicorn==0.49.0
@@ -26,3 +26,4 @@ passlib[bcrypt]==1.7.4
 python-multipart==0.0.6
 bcrypt==4.1.1
 email-validator==2.1.1
+alembic==1.13.1

@@ -1,0 +1,24 @@
+from sqlalchemy import Column, Integer, ForeignKey, ARRAY, Float
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+
+from app.core.database import Base
+from app.core.base_entity import BaseEntity
+
+
+class FaceEncoding(BaseEntity):
+    __tablename__ = "face_encodings"
+    __table_args__ = {"schema": "face_encoding"}
+
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("auth.users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    encoding = Column(ARRAY(Float), nullable=False)
+
+    image_count = Column(Integer, nullable=False, default=1)
+
+    user = relationship("User")
