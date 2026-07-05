@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from datetime import date
 
@@ -7,12 +7,15 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_active_user, require_role
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
 from app.modules.attendance.Dtos.AttendanceRequestDto import AttendanceCreateRequestDto, AttendanceUpdateRequestDto
 from app.modules.attendance.Dtos.AttendanceResponseDto import AttendanceResponseDto
+from app.modules.attendance.Dtos.FaceScanRequestDto import FaceScanRequestDto
+from app.modules.attendance.Dtos.FaceScanBatchRequestDto import FaceScanBatchRequestDto
+from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchResponseDto
 from app.modules.attendance.AttendanceService import AttendanceService
 
 logger = logging.getLogger(__name__)
@@ -38,11 +41,16 @@ def get_by_user(
 @router.get("/date", response_model=ApiResponse[List[AttendanceResponseDto]])
 def get_by_date(
     date: date = Query(..., description="Date in YYYY-MM-DD format"),
+    program_id: Optional[UUID] = Query(None, description="Filter by program"),
+    semester_id: Optional[UUID] = Query(None, description="Filter by semester"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        records = service.get_by_date(db, date)
+        if program_id or semester_id:
+            records = service.get_by_date_with_filters(db, date, program_id, semester_id)
+        else:
+            records = service.get_by_date(db, date)
         return ResponseHandler.success(data=records, message=f"Attendance records for {date} retrieved successfully")
     except Exception as ex:
         logger.error(f"[get_by_date] Error: {ex}")
@@ -85,6 +93,34 @@ def export(
         return ResponseHandler.bad_request(message=str(ex))
 
 
+@router.post("/scan", response_model=ApiResponse[AttendanceResponseDto], status_code=status.HTTP_200_OK)
+def scan_face(
+    payload: FaceScanRequestDto,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["teacher"])),
+):
+    try:
+        record = service.scan_one(db, payload.encoding)
+        return ResponseHandler.success(data=record, message="Face scanned successfully")
+    except Exception as ex:
+        logger.error(f"[scan_face] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.post("/scan-batch", response_model=ApiResponse[FaceScanBatchResponseDto], status_code=status.HTTP_200_OK)
+def scan_face_batch(
+    payload: FaceScanBatchRequestDto,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["teacher"])),
+):
+    try:
+        result = service.scan_batch(db, payload.encodings)
+        return ResponseHandler.success(data=result, message="Batch scan completed")
+    except Exception as ex:
+        logger.error(f"[scan_face_batch] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
 @router.get("/{record_id}", response_model=ApiResponse[AttendanceResponseDto])
 def get_by_id(
     record_id: UUID,
@@ -103,7 +139,7 @@ def get_by_id(
 def mark_attendance(
     payload: AttendanceCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
         record = service.create(db, payload)

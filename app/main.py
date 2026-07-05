@@ -1,6 +1,8 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from app.core.config import get_settings
+from app.core.exceptions import AppException
 
 from app.modules.face_encoding.FaceEncodingController import router as face_encoding_router
 from app.modules.attendance.AttendanceController import router as attendance_router
@@ -12,6 +14,8 @@ from app.modules.authorization.ModuleController import router as module_router
 from app.modules.authorization.PermissionController import router as permission_router
 from app.modules.authorization.ModulePermissionController import router as module_permission_router
 from app.modules.authorization.RoleModulePermissionController import router as role_module_permission_router
+from app.modules.teacher_assignment.TeacherAssignmentController import router as teacher_assignment_router
+from app.seed import seed
 
 settings = get_settings()
 
@@ -20,6 +24,24 @@ app = FastAPI(
     version=settings.APP_VERSION,
     description="AttendAI - Face Recognition Attendance System"
 )
+
+
+@app.on_event("startup")
+def on_startup():
+    try:
+        seed()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Seed skipped: {e}")
+
+
+@app.exception_handler(AppException)
+async def app_exception_handler(request: Request, exc: AppException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"success": False, "message": exc.message, "details": exc.details},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -39,6 +61,7 @@ app.include_router(module_router)
 app.include_router(permission_router)
 app.include_router(module_permission_router)
 app.include_router(role_module_permission_router)
+app.include_router(teacher_assignment_router)
 
 
 @app.get("/")

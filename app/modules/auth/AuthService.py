@@ -75,6 +75,8 @@ class AuthService(IAuthService):
             full_name=payload.full_name,
             password_hash=hash_password(payload.password),
             is_active=True,
+            program_id=payload.program_id,
+            semester_id=payload.semester_id,
         )
 
         with UnitOfWork(db) as uow:

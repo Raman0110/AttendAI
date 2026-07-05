@@ -8,6 +8,7 @@ from pydantic import BaseModel
 class AttendanceResponseDto(BaseModel):
     id: UUID
     user_id: UUID
+    user_name: Optional[str] = None
     date: date
     time: time
     status: str

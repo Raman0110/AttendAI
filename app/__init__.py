@@ -9,3 +9,4 @@ from app.modules.program.Program import Program
 from app.modules.semester.Semester import Semester
 from app.modules.face_encoding.FaceEncoding import FaceEncoding
 from app.modules.attendance.AttendanceRecord import AttendanceRecord
+from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
