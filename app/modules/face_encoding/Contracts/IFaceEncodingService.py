@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.modules.face_encoding.Dtos.FaceEncodingResponseDto import FaceEncodingResponseDto
-from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingUpdateRequestDto
+from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto
 
 
 class IFaceEncodingService(ABC):
@@ -20,6 +20,10 @@ class IFaceEncodingService(ABC):
 
     @abstractmethod
     def create(self, db: Session, payload: FaceEncodingCreateRequestDto) -> FaceEncodingResponseDto:
+        pass
+
+    @abstractmethod
+    def create_from_image(self, db: Session, payload: FaceEncodingCreateFromImageRequestDto) -> FaceEncodingResponseDto:
         pass
 
     @abstractmethod

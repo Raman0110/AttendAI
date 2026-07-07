@@ -3,11 +3,12 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, BadRequestException
+from app.core.face_analyzer import FaceAnalyzer
 from app.core.unit_of_work import UnitOfWork
 from app.modules.face_encoding.Contracts.IFaceEncodingService import IFaceEncodingService
 from app.modules.face_encoding.Contracts.IFaceEncodingRepository import IFaceEncodingRepository
-from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingUpdateRequestDto
+from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto
 from app.modules.face_encoding.Dtos.FaceEncodingResponseDto import FaceEncodingResponseDto
 from app.modules.face_encoding.Mappers.FaceEncodingMapper import FaceEncodingMapper
 from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
@@ -30,6 +31,22 @@ class FaceEncodingService(IFaceEncodingService):
 
     def create(self, db: Session, payload: FaceEncodingCreateRequestDto) -> FaceEncodingResponseDto:
         encoding = FaceEncodingMapper.to_entity(payload)
+        with UnitOfWork(db) as uow:
+            self._repo.add(db, encoding)
+            uow.commit()
+        return FaceEncodingMapper.to_response(encoding)
+
+    def create_from_image(self, db: Session, payload: FaceEncodingCreateFromImageRequestDto) -> FaceEncodingResponseDto:
+        analyzer = FaceAnalyzer.get_instance()
+        result = analyzer.extract(payload.image_base64)
+        if result is None:
+            raise BadRequestException("No face detected in the image")
+
+        embedding = result["embedding"]
+        box = result["box"]
+        score = result["det_score"]
+
+        encoding = FaceEncodingMapper.to_entity_from_image(payload, embedding, box, score)
         with UnitOfWork(db) as uow:
             self._repo.add(db, encoding)
             uow.commit()

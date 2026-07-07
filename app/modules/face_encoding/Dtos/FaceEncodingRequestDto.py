@@ -6,7 +6,13 @@ from pydantic import BaseModel, Field
 
 class FaceEncodingCreateRequestDto(BaseModel):
     user_id: UUID
-    encoding: List[float] = Field(..., min_length=128, max_length=128)
+    encoding: Optional[List[float]] = Field(None, min_length=128, max_length=128)
+    image_count: Optional[int] = 1
+
+
+class FaceEncodingCreateFromImageRequestDto(BaseModel):
+    user_id: UUID
+    image_base64: str
     image_count: Optional[int] = 1
 
 

@@ -17,7 +17,13 @@ class FaceEncoding(BaseEntity):
         index=True,
     )
 
-    encoding = Column(ARRAY(Float), nullable=False)
+    encoding = Column(ARRAY(Float), nullable=True)
+
+    embedding_512 = Column(ARRAY(Float), nullable=True)
+
+    detection_box = Column(ARRAY(Float), nullable=True)
+
+    detection_score = Column(Float, nullable=True)
 
     image_count = Column(Integer, nullable=False, default=1)
 

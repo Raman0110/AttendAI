@@ -10,7 +10,7 @@ from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
-from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingUpdateRequestDto
+from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto
 from app.modules.face_encoding.Dtos.FaceEncodingResponseDto import FaceEncodingResponseDto
 from app.modules.face_encoding.FaceEncodingService import FaceEncodingService
 
@@ -59,6 +59,20 @@ def create(
         return ResponseHandler.created(data=encoding, message="Face encoding created successfully")
     except Exception as ex:
         logger.error(f"[create] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.post("/register-from-image", response_model=ApiResponse[FaceEncodingResponseDto], status_code=status.HTTP_201_CREATED)
+def register_from_image(
+    payload: FaceEncodingCreateFromImageRequestDto,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    try:
+        encoding = service.create_from_image(db, payload)
+        return ResponseHandler.created(data=encoding, message="Face encoding created from image successfully")
+    except Exception as ex:
+        logger.error(f"[register_from_image] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 

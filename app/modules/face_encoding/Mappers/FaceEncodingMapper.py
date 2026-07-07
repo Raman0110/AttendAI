@@ -1,5 +1,5 @@
 from app.modules.face_encoding.FaceEncoding import FaceEncoding
-from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingUpdateRequestDto
+from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto
 from app.modules.face_encoding.Dtos.FaceEncodingResponseDto import FaceEncodingResponseDto
 
 
@@ -10,6 +10,16 @@ class FaceEncodingMapper:
         return FaceEncoding(
             user_id=dto.user_id,
             encoding=dto.encoding,
+            image_count=dto.image_count or 1,
+        )
+
+    @staticmethod
+    def to_entity_from_image(dto: FaceEncodingCreateFromImageRequestDto, embedding: list[float], box: list[float], score: float) -> FaceEncoding:
+        return FaceEncoding(
+            user_id=dto.user_id,
+            embedding_512=embedding,
+            detection_box=box,
+            detection_score=score,
             image_count=dto.image_count or 1,
         )
 
@@ -28,6 +38,9 @@ class FaceEncodingMapper:
             user_id=entity.user_id,
             user_name=entity.user.full_name if entity.user else None,
             encoding=entity.encoding,
+            embedding_512=entity.embedding_512,
+            detection_box=entity.detection_box,
+            detection_score=entity.detection_score,
             image_count=entity.image_count,
             created_at=entity.created_at,
             updated_at=entity.updated_at,

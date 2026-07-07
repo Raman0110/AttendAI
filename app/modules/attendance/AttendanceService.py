@@ -1,12 +1,14 @@
 import math
+import logging
 from typing import List, Optional, Tuple
-from uuid import UUID
 from uuid import UUID
 from datetime import date, datetime
 
+import numpy as np
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import NotFoundException, BadRequestException
+from app.core.face_analyzer import FaceAnalyzer
 from app.core.unit_of_work import UnitOfWork
 from app.modules.attendance.Contracts.IAttendanceService import IAttendanceService
 from app.modules.attendance.Contracts.IAttendanceRepository import IAttendanceRepository
@@ -17,31 +19,71 @@ from app.modules.attendance.Mappers.AttendanceMapper import AttendanceMapper
 from app.modules.attendance.AttendanceRepository import AttendanceRepository
 from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
 
-MATCH_THRESHOLD = 0.6
+logger = logging.getLogger(__name__)
+
+MATCH_THRESHOLD = 0.35
+MARGIN = 0.1
 
 
-def _euclidean_distance(a: List[float], b: List[float]) -> float:
-    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+def _l2_normalize(v: np.ndarray) -> np.ndarray:
+    norm = np.linalg.norm(v)
+    if norm == 0:
+        return v
+    return v / norm
 
 
 def _find_best_match(
-    encoding: List[float],
+    embedding: List[float],
     stored_encodings: list,
     threshold: float = MATCH_THRESHOLD,
+    margin: float = MARGIN,
 ) -> Tuple[Optional[UUID], float, Optional[str]]:
-    best_id: Optional[UUID] = None
-    best_dist = float("inf")
-    best_name: Optional[str] = None
+    emb = np.array(embedding, dtype=np.float32)
+    emb = _l2_normalize(emb)
+
+    user_vectors: dict[UUID, list[np.ndarray]] = {}
+    user_names: dict[UUID, str] = {}
+
+    target_dim = len(embedding)
+
     for fe in stored_encodings:
-        if fe.encoding:
-            dist = _euclidean_distance(encoding, fe.encoding)
-            if dist < best_dist:
-                best_dist = dist
-                best_id = fe.user_id
-                best_name = fe.user.full_name if fe.user else None
-    if best_id is not None and best_dist < threshold:
-        return best_id, best_dist, best_name
-    return None, best_dist, None
+        vec = None
+        if fe.embedding_512 and len(fe.embedding_512) == target_dim:
+            vec = np.array(fe.embedding_512, dtype=np.float32)
+        elif fe.encoding and len(fe.encoding) == target_dim:
+            vec = np.array(fe.encoding, dtype=np.float32)
+        if vec is None:
+            continue
+        vec = _l2_normalize(vec)
+        uid = fe.user_id
+        user_vectors.setdefault(uid, []).append(vec)
+        if fe.user and fe.user.full_name and uid not in user_names:
+            user_names[uid] = fe.user.full_name
+
+    if not user_vectors:
+        return None, 1.0, None
+
+    distances: list[tuple[UUID, float, str]] = []
+    for uid, vecs in user_vectors.items():
+        centroid = np.mean(vecs, axis=0)
+        centroid = _l2_normalize(centroid)
+        cos_sim = float(np.dot(centroid, emb))
+        cos_dist = 1.0 - cos_sim
+        distances.append((uid, cos_dist, user_names.get(uid)))
+
+    distances.sort(key=lambda x: x[1])
+
+    best_id, best_dist, best_name = distances[0]
+
+    if best_dist >= threshold:
+        return None, best_dist, None
+
+    if len(distances) >= 2:
+        second_dist = distances[1][1]
+        if second_dist - best_dist < margin:
+            return None, best_dist, None
+
+    return best_id, best_dist, best_name
 
 
 class AttendanceService(IAttendanceService):
@@ -105,6 +147,77 @@ class AttendanceService(IAttendanceService):
 
         for enc in encodings:
             user_id, distance, user_name = _find_best_match(enc, all_encodings, MATCH_THRESHOLD)
+            if user_id is None:
+                results.append(ScanMatchResult(status="unrecognized"))
+                continue
+
+            confidence = round(1.0 - distance, 4)
+            existing = self._repo.get_by_user_and_date(db, user_id, today)
+
+            if existing:
+                results.append(
+                    ScanMatchResult(
+                        user_id=user_id,
+                        user_name=user_name,
+                        confidence=confidence,
+                        status="already_marked",
+                        attendance=AttendanceMapper.to_response(existing),
+                    )
+                )
+            else:
+                dto = AttendanceCreateRequestDto(
+                    user_id=user_id,
+                    date=today,
+                    time=datetime.now().time(),
+                    status="present",
+                    confidence=confidence,
+                )
+                record = AttendanceMapper.to_entity(dto)
+                new_records.append((record, user_name, confidence))
+                results.append(ScanMatchResult(status="pending"))
+
+        if new_records:
+            with UnitOfWork(db) as uow:
+                for record, _, _ in new_records:
+                    self._repo.add(db, record)
+                uow.commit()
+            idx = 0
+            for i, r in enumerate(results):
+                if r.status == "pending":
+                    record, user_name, confidence = new_records[idx]
+                    att = AttendanceMapper.to_response(record)
+                    results[i] = ScanMatchResult(
+                        user_id=record.user_id,
+                        user_name=user_name,
+                        confidence=confidence,
+                        status="matched",
+                        attendance=att,
+                    )
+                    idx += 1
+
+        return FaceScanBatchResponseDto(results=results)
+
+    def scan_batch_from_images(self, db: Session, images: List[str]) -> FaceScanBatchResponseDto:
+        analyzer = FaceAnalyzer.get_instance()
+        all_encodings = self._face_repo.get_all_active(db)
+        results: List[ScanMatchResult] = []
+
+        if not all_encodings:
+            for _ in images:
+                results.append(ScanMatchResult(status="unrecognized"))
+            return FaceScanBatchResponseDto(results=results)
+
+        embeddings = analyzer.extract_batch(images)
+        today = datetime.now().date()
+        new_records: List[tuple] = []
+
+        for emb_result in embeddings:
+            if emb_result is None:
+                results.append(ScanMatchResult(status="unrecognized"))
+                continue
+
+            embedding = emb_result["embedding"]
+            user_id, distance, user_name = _find_best_match(embedding, all_encodings, MATCH_THRESHOLD)
             if user_id is None:
                 results.append(ScanMatchResult(status="unrecognized"))
                 continue
