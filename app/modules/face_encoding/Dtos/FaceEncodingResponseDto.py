@@ -9,7 +9,10 @@ class FaceEncodingResponseDto(BaseModel):
     id: UUID
     user_id: UUID
     user_name: Optional[str] = None
-    encoding: List[float]
+    encoding: Optional[List[float]] = None
+    embedding_512: Optional[List[float]] = None
+    detection_box: Optional[List[float]] = None
+    detection_score: Optional[float] = None
     image_count: int
     created_at: datetime
     updated_at: Optional[datetime] = None

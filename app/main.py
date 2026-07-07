@@ -15,7 +15,9 @@ from app.modules.authorization.PermissionController import router as permission_
 from app.modules.authorization.ModulePermissionController import router as module_permission_router
 from app.modules.authorization.RoleModulePermissionController import router as role_module_permission_router
 from app.modules.teacher_assignment.TeacherAssignmentController import router as teacher_assignment_router
+from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
+
 
 settings = get_settings()
 
@@ -33,6 +35,11 @@ def on_startup():
     except Exception as e:
         import logging
         logging.getLogger(__name__).warning(f"Seed skipped: {e}")
+    try:
+        FaceAnalyzer.get_instance().warmup()
+    except Exception as e:
+        import logging
+        logging.getLogger(__name__).warning(f"Face model warmup failed: {e}")
 
 
 @app.exception_handler(AppException)

@@ -15,6 +15,7 @@ from app.modules.attendance.Dtos.AttendanceRequestDto import AttendanceCreateReq
 from app.modules.attendance.Dtos.AttendanceResponseDto import AttendanceResponseDto
 from app.modules.attendance.Dtos.FaceScanRequestDto import FaceScanRequestDto
 from app.modules.attendance.Dtos.FaceScanBatchRequestDto import FaceScanBatchRequestDto
+from app.modules.attendance.Dtos.FaceScanBatchFromImagesRequestDto import FaceScanBatchFromImagesRequestDto
 from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchResponseDto
 from app.modules.attendance.AttendanceService import AttendanceService
 
@@ -118,6 +119,20 @@ def scan_face_batch(
         return ResponseHandler.success(data=result, message="Batch scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.post("/scan-batch-from-images", response_model=ApiResponse[FaceScanBatchResponseDto], status_code=status.HTTP_200_OK)
+def scan_face_batch_from_images(
+    payload: FaceScanBatchFromImagesRequestDto,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["teacher"])),
+):
+    try:
+        result = service.scan_batch_from_images(db, payload.images)
+        return ResponseHandler.success(data=result, message="Batch image scan completed")
+    except Exception as ex:
+        logger.error(f"[scan_face_batch_from_images] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 
