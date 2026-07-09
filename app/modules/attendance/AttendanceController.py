@@ -3,7 +3,8 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import date
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import Depends, Query
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -21,7 +22,7 @@ from app.modules.attendance.AttendanceService import AttendanceService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/attendance", tags=["Attendance"])
+router = ApiRouter(prefix="/api/attendance", tags=["Attendance"])
 service = AttendanceService()
 
 
@@ -94,7 +95,7 @@ def export(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/scan", response_model=ApiResponse[AttendanceResponseDto], status_code=status.HTTP_200_OK)
+@router.post("/scan", response_model=ApiResponse[AttendanceResponseDto])
 def scan_face(
     payload: FaceScanRequestDto,
     db: Session = Depends(get_db),
@@ -108,7 +109,7 @@ def scan_face(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/scan-batch", response_model=ApiResponse[FaceScanBatchResponseDto], status_code=status.HTTP_200_OK)
+@router.post("/scan-batch", response_model=ApiResponse[FaceScanBatchResponseDto])
 def scan_face_batch(
     payload: FaceScanBatchRequestDto,
     db: Session = Depends(get_db),
@@ -122,7 +123,7 @@ def scan_face_batch(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/scan-batch-from-images", response_model=ApiResponse[FaceScanBatchResponseDto], status_code=status.HTTP_200_OK)
+@router.post("/scan-batch-from-images", response_model=ApiResponse[FaceScanBatchResponseDto])
 def scan_face_batch_from_images(
     payload: FaceScanBatchFromImagesRequestDto,
     db: Session = Depends(get_db),
@@ -150,7 +151,7 @@ def get_by_id(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/mark", response_model=ApiResponse[AttendanceResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("/mark", response_model=ApiResponse[AttendanceResponseDto])
 def mark_attendance(
     payload: AttendanceCreateRequestDto,
     db: Session = Depends(get_db),
@@ -164,7 +165,7 @@ def mark_attendance(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[AttendanceResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[AttendanceResponseDto])
 def create(
     payload: AttendanceCreateRequestDto,
     db: Session = Depends(get_db),

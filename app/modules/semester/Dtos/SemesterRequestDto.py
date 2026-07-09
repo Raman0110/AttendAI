@@ -1,5 +1,4 @@
 from typing import Optional
-from uuid import UUID
 from pydantic import BaseModel, Field
 
 
@@ -8,7 +7,6 @@ class SemesterCreateRequestDto(BaseModel):
     code: str = Field(..., max_length=20)
     description: Optional[str] = Field(None, max_length=255)
     sort_order: Optional[int] = None
-    program_id: Optional[UUID] = None
 
 
 class SemesterUpdateRequestDto(BaseModel):
@@ -16,4 +14,3 @@ class SemesterUpdateRequestDto(BaseModel):
     code: Optional[str] = Field(None, max_length=20)
     description: Optional[str] = Field(None, max_length=255)
     sort_order: Optional[int] = None
-    program_id: Optional[UUID] = None

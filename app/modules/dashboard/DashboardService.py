@@ -48,7 +48,7 @@ class DashboardService(IDashboardService):
 
         recent_attendance: List[Dict[str, Any]] = []
         try:
-            recent = self._attendance_repo.get_recent(db, limit=10)
+            recent = self._attendance_repo.get_by_date(db, today)
             for r in recent:
                 resp = AttendanceMapper.to_response(r)
                 recent_attendance.append({
@@ -142,12 +142,12 @@ class DashboardService(IDashboardService):
                 db.query(AttendanceRecord)
                 .join(User, AttendanceRecord.user_id == User.id)
                 .filter(
+                    AttendanceRecord.date == today,
                     AttendanceRecord.is_deleted == False,
                     User.program_id.in_(program_ids),
                     User.semester_id.in_(semester_ids),
                 )
                 .order_by(AttendanceRecord.created_at.desc())
-                .limit(10)
                 .all()
             )
             for r in recent:
@@ -204,11 +204,15 @@ class DashboardService(IDashboardService):
         if total_classes > 0:
             attendance_pct = round((present / total_classes) * 100, 2)
 
+        today = date.today()
         recent_records = (
             db.query(AttendanceRecord)
-            .filter(AttendanceRecord.user_id == student_id, AttendanceRecord.is_deleted == False)
+            .filter(
+                AttendanceRecord.user_id == student_id,
+                AttendanceRecord.date == today,
+                AttendanceRecord.is_deleted == False,
+            )
             .order_by(AttendanceRecord.date.desc())
-            .limit(10)
             .all()
         )
         recent_attendance: List[Dict[str, Any]] = []

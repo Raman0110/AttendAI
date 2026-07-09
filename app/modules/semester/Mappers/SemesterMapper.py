@@ -12,7 +12,6 @@ class SemesterMapper:
             code=dto.code,
             description=dto.description,
             sort_order=dto.sort_order,
-            program_id=dto.program_id,
             is_active=True,
         )
 
@@ -26,8 +25,6 @@ class SemesterMapper:
             entity.description = dto.description
         if dto.sort_order is not None:
             entity.sort_order = dto.sort_order
-        if dto.program_id is not None:
-            entity.program_id = dto.program_id
         return entity
 
     @staticmethod
@@ -39,8 +36,6 @@ class SemesterMapper:
             description=entity.description,
             sort_order=entity.sort_order,
             is_active=entity.is_active,
-            program_id=entity.program_id,
-            program_name=entity.program.name if entity.program else None,
             created_date=entity.created_date,
             modified_date=entity.modified_date,
         )

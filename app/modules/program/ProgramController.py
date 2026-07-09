@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +17,7 @@ from app.modules.program.ProgramService import ProgramService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/programs", tags=["Programs"])
+router = ApiRouter(prefix="/api/programs", tags=["Programs"])
 service = ProgramService()
 
 
@@ -62,7 +63,7 @@ def get_by_id(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[ProgramResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[ProgramResponseDto])
 def create(
     payload: ProgramCreateRequestDto,
     db: Session = Depends(get_db),

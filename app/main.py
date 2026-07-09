@@ -15,6 +15,7 @@ from app.modules.authorization.PermissionController import router as permission_
 from app.modules.authorization.ModulePermissionController import router as module_permission_router
 from app.modules.authorization.RoleModulePermissionController import router as role_module_permission_router
 from app.modules.teacher_assignment.TeacherAssignmentController import router as teacher_assignment_router
+from app.modules.program_semester.ProgramSemesterController import router as program_semester_router
 from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
 
@@ -69,6 +70,7 @@ app.include_router(permission_router)
 app.include_router(module_permission_router)
 app.include_router(role_module_permission_router)
 app.include_router(teacher_assignment_router)
+app.include_router(program_semester_router)
 
 
 @app.get("/")

@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +17,7 @@ from app.modules.face_encoding.FaceEncodingService import FaceEncodingService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/face-encodings", tags=["Face Encodings"])
+router = ApiRouter(prefix="/api/face-encodings", tags=["Face Encodings"])
 service = FaceEncodingService()
 
 
@@ -48,7 +49,7 @@ def get_by_id(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[FaceEncodingResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[FaceEncodingResponseDto])
 def create(
     payload: FaceEncodingCreateRequestDto,
     db: Session = Depends(get_db),
@@ -62,7 +63,7 @@ def create(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/register-from-image", response_model=ApiResponse[FaceEncodingResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("/register-from-image", response_model=ApiResponse[FaceEncodingResponseDto])
 def register_from_image(
     payload: FaceEncodingCreateFromImageRequestDto,
     db: Session = Depends(get_db),

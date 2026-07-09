@@ -1,6 +1,7 @@
 import logging
 
-from fastapi import APIRouter, Depends
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -12,7 +13,7 @@ from app.modules.dashboard.DashboardService import DashboardService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/dashboard", tags=["Dashboard"])
+router = ApiRouter(prefix="/api/dashboard", tags=["Dashboard"])
 service = DashboardService()
 
 
