@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +17,7 @@ from app.modules.teacher_assignment.TeacherAssignmentService import TeacherAssig
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/auth/users/{user_id}/teacher-assignments", tags=["Teacher Assignments"])
+router = ApiRouter(prefix="/api/auth/users/{user_id}/teacher-assignments", tags=["Teacher Assignments"])
 service = TeacherAssignmentService()
 
 
@@ -34,23 +35,9 @@ def get_teacher_assignments(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[TeacherAssignmentResponseDto], status_code=status.HTTP_201_CREATED)
-def assign_teacher(
-    user_id: UUID,
-    payload: TeacherAssignmentCreateRequestDto,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
-):
-    try:
-        payload.teacher_id = user_id
-        assignment = service.assign(db, payload)
-        return ResponseHandler.created(data=assignment, message="Teacher assigned successfully")
-    except Exception as ex:
-        logger.error(f"[assign_teacher] Error: {ex}")
-        return ResponseHandler.bad_request(message=str(ex))
+@router.post("", response_model=ApiResponse[TeacherAssignmentResponseDto])
 
-
-@router.post("/bulk", response_model=ApiResponse[List[TeacherAssignmentResponseDto]], status_code=status.HTTP_201_CREATED)
+@router.post("/bulk", response_model=ApiResponse[List[TeacherAssignmentResponseDto]])
 def bulk_assign_teacher(
     user_id: UUID,
     payload: list[dict],

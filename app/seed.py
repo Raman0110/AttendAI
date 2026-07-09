@@ -9,6 +9,7 @@ from app.modules.auth.User import User
 from app.modules.auth.UserRole import UserRole
 from app.modules.program.Program import Program
 from app.modules.semester.Semester import Semester
+from app.modules.program_semester.ProgramSemester import ProgramSemester
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,12 @@ SAMPLE_SEMESTERS = [
     {"name": "Semester 5", "code": "SEM5", "description": "Fifth Semester", "sort_order": 5},
     {"name": "Semester 6", "code": "SEM6", "description": "Sixth Semester", "sort_order": 6},
 ]
+
+PROGRAM_SEMESTER_MAP = {
+    "CS": ["SEM1", "SEM2", "SEM3", "SEM4", "SEM5", "SEM6"],
+    "IT": ["SEM1", "SEM2", "SEM3", "SEM4", "SEM5", "SEM6"],
+    "SE": ["SEM1", "SEM2", "SEM3", "SEM4", "SEM5", "SEM6"],
+}
 
 
 def seed_roles(db: Session) -> dict[str, Role]:
@@ -96,11 +103,8 @@ def seed_programs(db: Session) -> dict[str, Program]:
     return programs
 
 
-def seed_semesters(db: Session, programs: dict[str, Program]) -> dict[str, Semester]:
+def seed_semesters(db: Session) -> dict[str, Semester]:
     semesters = {}
-    cs = programs.get("CS")
-    it = programs.get("IT")
-    se = programs.get("SE")
     for s in SAMPLE_SEMESTERS:
         existing = db.query(Semester).filter(Semester.code == s["code"], Semester.is_deleted == False).first()
         if existing:
@@ -120,13 +124,40 @@ def seed_semesters(db: Session, programs: dict[str, Program]) -> dict[str, Semes
     return semesters
 
 
+def seed_program_semesters(db: Session, programs: dict[str, Program], semesters: dict[str, Semester]) -> None:
+    for prog_code, sem_codes in PROGRAM_SEMESTER_MAP.items():
+        program = programs.get(prog_code)
+        if not program:
+            continue
+        for sem_code in sem_codes:
+            semester = semesters.get(sem_code)
+            if not semester:
+                continue
+            existing = (
+                db.query(ProgramSemester)
+                .filter(
+                    ProgramSemester.program_id == program.id,
+                    ProgramSemester.semester_id == semester.id,
+                    ProgramSemester.is_deleted == False,
+                )
+                .first()
+            )
+            if existing:
+                continue
+            ps = ProgramSemester(program_id=program.id, semester_id=semester.id)
+            db.add(ps)
+            db.flush()
+    logger.info("Program-semester associations seeded")
+
+
 def seed():
     db = SessionLocal()
     try:
         roles = seed_roles(db)
         seed_admin(db, roles)
         programs = seed_programs(db)
-        semesters = seed_semesters(db, programs)
+        semesters = seed_semesters(db)
+        seed_program_semesters(db, programs, semesters)
         db.commit()
         logger.info("Seed completed successfully")
     except Exception as e:

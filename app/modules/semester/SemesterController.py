@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,7 +17,7 @@ from app.modules.semester.SemesterService import SemesterService
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/semesters", tags=["Semesters"])
+router = ApiRouter(prefix="/api/semesters", tags=["Semesters"])
 service = SemesterService()
 
 
@@ -62,7 +63,7 @@ def get_by_id(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[SemesterResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ApiResponse[SemesterResponseDto])
 def create(
     payload: SemesterCreateRequestDto,
     db: Session = Depends(get_db),

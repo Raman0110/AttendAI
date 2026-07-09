@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Depends
+from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -28,7 +29,7 @@ from app.modules.auth.UserRole import UserRole
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+router = ApiRouter(prefix="/api/auth", tags=["Authentication"])
 service = AuthService()
 role_service = RoleService()
 
@@ -43,7 +44,7 @@ def login(payload: UserLoginRequestDto, db: Session = Depends(get_db)):
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/register", response_model=ApiResponse[UserResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=ApiResponse[UserResponseDto])
 def register(payload: UserCreateRequestDto, db: Session = Depends(get_db)):
     try:
         user = service.register(db, payload)
@@ -212,7 +213,7 @@ def get_role_by_id(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/roles", response_model=ApiResponse[RoleResponseDto], status_code=status.HTTP_201_CREATED)
+@router.post("/roles", response_model=ApiResponse[RoleResponseDto])
 def create_role(
     payload: RoleCreateRequestDto,
     db: Session = Depends(get_db),
@@ -272,7 +273,7 @@ def get_user_roles(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("/users/{user_id}/roles", response_model=ApiResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/users/{user_id}/roles", response_model=ApiResponse)
 def assign_role_to_user(
     user_id: UUID,
     payload: RoleCreateRequestDto,
