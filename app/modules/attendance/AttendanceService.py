@@ -2,13 +2,14 @@ import math
 import logging
 from typing import List, Optional, Tuple
 from uuid import UUID
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import numpy as np
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundException, BadRequestException
+from app.core.exceptions import NotFoundException, BadRequestException, ConflictException
 from app.core.face_analyzer import FaceAnalyzer
+from app.core.config import get_settings
 from app.core.unit_of_work import UnitOfWork
 from app.modules.attendance.Contracts.IAttendanceService import IAttendanceService
 from app.modules.attendance.Contracts.IAttendanceRepository import IAttendanceRepository
@@ -18,6 +19,11 @@ from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchRe
 from app.modules.attendance.Mappers.AttendanceMapper import AttendanceMapper
 from app.modules.attendance.AttendanceRepository import AttendanceRepository
 from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
+from app.modules.class_session.ClassSessionRepository import ClassSessionRepository
+from app.modules.teacher_assignment.TeacherAssignmentRepository import TeacherAssignmentRepository
+from app.modules.subject.SubjectRepository import SubjectRepository
+from app.modules.auth.AuthRepository import AuthRepository
+from app.modules.attendance.Dtos.AttendanceSummaryDto import AttendanceSummaryDto, AttendanceSummaryResponseDto
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +97,27 @@ class AttendanceService(IAttendanceService):
     def __init__(self):
         self._repo: IAttendanceRepository = AttendanceRepository()
         self._face_repo = FaceEncodingRepository()
+        self._session_repo = ClassSessionRepository()
+        self._assignment_repo = TeacherAssignmentRepository()
+        self._subject_repo = SubjectRepository()
+        self._auth_repo = AuthRepository()
+
+    def _validate_scan_context(self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID, subject_id: UUID) -> None:
+        assignment = self._assignment_repo.get_by_teacher_program_semester_subject(db, teacher_id, program_id, semester_id, subject_id)
+        if not assignment:
+            raise BadRequestException("You are not assigned to teach this subject for the selected program and semester")
+
+        subject = self._subject_repo.get_by_id(db, subject_id)
+        if not subject:
+            raise NotFoundException(f"Subject with id {subject_id} not found")
+        if subject.duration is None or subject.duration <= 0:
+            raise BadRequestException("Subject duration not set by admin. Scanning is disabled until duration is configured.")
+
+    def _validate_student_enrollment(self, db: Session, user_id: UUID, program_id: UUID, semester_id: UUID) -> bool:
+        user = self._auth_repo.get_by_id(db, user_id)
+        if not user:
+            return False
+        return user.program_id == program_id and user.semester_id == semester_id
 
     def get_by_user(self, db: Session, user_id: UUID) -> List[AttendanceResponseDto]:
         records = self._repo.get_by_user(db, user_id)
@@ -114,11 +141,12 @@ class AttendanceService(IAttendanceService):
         self, db: Session, date: date,
         program_id: Optional[UUID] = None,
         semester_id: Optional[UUID] = None,
+        subject_id: Optional[UUID] = None,
     ) -> List[AttendanceResponseDto]:
-        records = self._repo.get_by_date_with_filters(db, date, program_id, semester_id)
+        records = self._repo.get_by_date_with_filters(db, date, program_id, semester_id, subject_id)
         return [AttendanceMapper.to_response(r) for r in records]
 
-    def scan_one(self, db: Session, encoding: List[float]) -> AttendanceResponseDto:
+    def scan_one(self, db: Session, encoding: List[float], subject_id: UUID) -> AttendanceResponseDto:
         all_encodings = self._face_repo.get_all_active(db)
         if not all_encodings:
             raise NotFoundException("No face encodings registered in the system")
@@ -127,13 +155,13 @@ class AttendanceService(IAttendanceService):
         if matched_user_id is None:
             raise NotFoundException("Face not recognized")
 
-        existing = self._repo.get_by_user_and_date(db, matched_user_id, datetime.now().date())
+        existing = self._repo.get_by_user_and_date_and_subject(db, matched_user_id, datetime.now().date(), subject_id)
         if existing:
             return AttendanceMapper.to_response(existing)
 
-        return self._create_attendance(db, matched_user_id, distance)
+        return self._create_attendance(db, matched_user_id, subject_id, distance)
 
-    def scan_batch(self, db: Session, encodings: List[List[float]]) -> FaceScanBatchResponseDto:
+    def scan_batch(self, db: Session, encodings: List[List[float]], program_id: UUID, semester_id: UUID, subject_id: UUID) -> FaceScanBatchResponseDto:
         all_encodings = self._face_repo.get_all_active(db)
         results: List[ScanMatchResult] = []
 
@@ -151,8 +179,19 @@ class AttendanceService(IAttendanceService):
                 results.append(ScanMatchResult(status="unrecognized"))
                 continue
 
+            if not self._validate_student_enrollment(db, user_id, program_id, semester_id):
+                results.append(ScanMatchResult(
+                    user_id=user_id,
+                    user_name=user_name,
+                    confidence=round(1.0 - distance, 4),
+                    status="not_enrolled",
+                ))
+                continue
+
             confidence = round(1.0 - distance, 4)
-            existing = self._repo.get_by_user_and_date(db, user_id, today)
+            existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
+            cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
+            scan_status = "late" if datetime.now().time() > cutoff else "present"
 
             if existing:
                 results.append(
@@ -167,9 +206,10 @@ class AttendanceService(IAttendanceService):
             else:
                 dto = AttendanceCreateRequestDto(
                     user_id=user_id,
+                    subject_id=subject_id,
                     date=today,
                     time=datetime.now().time(),
-                    status="present",
+                    status=scan_status,
                     confidence=confidence,
                 )
                 record = AttendanceMapper.to_entity(dto)
@@ -197,7 +237,12 @@ class AttendanceService(IAttendanceService):
 
         return FaceScanBatchResponseDto(results=results)
 
-    def scan_batch_from_images(self, db: Session, images: List[str]) -> FaceScanBatchResponseDto:
+    def scan_batch_from_images(
+        self, db: Session, images: List[str], program_id: UUID, semester_id: UUID, subject_id: UUID,
+        teacher_id: UUID,
+    ) -> FaceScanBatchResponseDto:
+        self._validate_scan_context(db, teacher_id, program_id, semester_id, subject_id)
+
         analyzer = FaceAnalyzer.get_instance()
         all_encodings = self._face_repo.get_all_active(db)
         results: List[ScanMatchResult] = []
@@ -222,8 +267,19 @@ class AttendanceService(IAttendanceService):
                 results.append(ScanMatchResult(status="unrecognized"))
                 continue
 
+            if not self._validate_student_enrollment(db, user_id, program_id, semester_id):
+                results.append(ScanMatchResult(
+                    user_id=user_id,
+                    user_name=user_name,
+                    confidence=round(1.0 - distance, 4),
+                    status="not_enrolled",
+                ))
+                continue
+
             confidence = round(1.0 - distance, 4)
-            existing = self._repo.get_by_user_and_date(db, user_id, today)
+            existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
+            cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
+            scan_status = "late" if datetime.now().time() > cutoff else "present"
 
             if existing:
                 results.append(
@@ -238,9 +294,10 @@ class AttendanceService(IAttendanceService):
             else:
                 dto = AttendanceCreateRequestDto(
                     user_id=user_id,
+                    subject_id=subject_id,
                     date=today,
                     time=datetime.now().time(),
-                    status="present",
+                    status=scan_status,
                     confidence=confidence,
                 )
                 record = AttendanceMapper.to_entity(dto)
@@ -268,13 +325,16 @@ class AttendanceService(IAttendanceService):
 
         return FaceScanBatchResponseDto(results=results)
 
-    def _create_attendance(self, db: Session, user_id: UUID, distance: float) -> AttendanceResponseDto:
+    def _create_attendance(self, db: Session, user_id: UUID, subject_id: UUID, distance: float) -> AttendanceResponseDto:
         now = datetime.now()
+        cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
+        status = "late" if now.time() > cutoff else "present"
         dto = AttendanceCreateRequestDto(
             user_id=user_id,
+            subject_id=subject_id,
             date=now.date(),
             time=now.time(),
-            status="present",
+            status=status,
             confidence=round(1.0 - distance, 4),
         )
         record = AttendanceMapper.to_entity(dto)
@@ -284,11 +344,10 @@ class AttendanceService(IAttendanceService):
         return AttendanceMapper.to_response(record)
 
     def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
-        existing = self._repo.get_by_user_and_date(db, payload.user_id, payload.date)
+        existing = self._repo.get_by_user_and_date_and_subject(db, payload.user_id, payload.date, payload.subject_id)
         if existing:
-            from app.core.exceptions import ConflictException
             raise ConflictException(
-                f"Attendance already recorded for user {payload.user_id} on {payload.date}"
+                f"Attendance already recorded for user {payload.user_id} on {payload.date} for subject {payload.subject_id}"
             )
         record = AttendanceMapper.to_entity(payload)
         with UnitOfWork(db) as uow:
@@ -313,3 +372,62 @@ class AttendanceService(IAttendanceService):
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, record)
             uow.commit()
+
+    def get_summary(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID,
+        start_date: date, end_date: date,
+    ) -> AttendanceSummaryResponseDto:
+        from app.modules.program.ProgramRepository import ProgramRepository
+        from app.modules.semester.SemesterRepository import SemesterRepository
+
+        subject = self._subject_repo.get_by_id(db, subject_id)
+        if not subject:
+            raise NotFoundException(f"Subject with id {subject_id} not found")
+        total_days = subject.duration or 0
+
+        program = ProgramRepository().get_by_id(db, program_id)
+        semester = SemesterRepository().get_by_id(db, semester_id)
+
+        students = self._auth_repo.get_by_program_semester(db, program_id, semester_id)
+        records = self._repo.get_by_date_range_with_filters(
+            db, start_date, end_date, program_id, semester_id, subject_id,
+        )
+
+        record_map: dict[UUID, dict[str, int]] = {}
+        for r in records:
+            uid = r.user_id
+            if uid not in record_map:
+                record_map[uid] = {"present": 0, "late": 0}
+            status = r.status.lower()
+            if status in ("present", "late"):
+                record_map[uid][status] = record_map[uid].get(status, 0) + 1
+
+        student_summaries = []
+        for student in students:
+            counts = record_map.get(student.id, {"present": 0, "late": 0})
+            present = counts["present"]
+            late = counts["late"]
+            absent = max(0, total_days - present - late)
+            percentage = round(((present + late) / total_days * 100) if total_days > 0 else 0, 1)
+            student_summaries.append(AttendanceSummaryDto(
+                user_id=student.id,
+                user_name=student.full_name or student.username,
+                total_days=total_days,
+                present_days=present,
+                late_days=late,
+                absent_days=absent,
+                percentage=percentage,
+            ))
+
+        return AttendanceSummaryResponseDto(
+            program_id=program_id,
+            program_name=program.name if program else None,
+            semester_id=semester_id,
+            semester_name=semester.name if semester else None,
+            subject_id=subject_id,
+            subject_name=subject.name if subject else None,
+            start_date=start_date,
+            end_date=end_date,
+            total_class_days=total_days,
+            students=student_summaries,
+        )

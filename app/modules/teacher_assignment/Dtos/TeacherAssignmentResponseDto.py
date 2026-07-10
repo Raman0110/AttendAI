@@ -13,6 +13,8 @@ class TeacherAssignmentResponseDto(BaseModel):
     program_name: Optional[str] = None
     semester_id: UUID
     semester_name: Optional[str] = None
+    subject_id: UUID
+    subject_name: Optional[str] = None
     is_active: bool
     created_date: datetime
 

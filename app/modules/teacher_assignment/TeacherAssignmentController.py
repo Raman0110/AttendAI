@@ -45,9 +45,12 @@ def bulk_assign_teacher(
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        pairs = [(UUID(item["program_id"]), UUID(item["semester_id"])) for item in payload]
-        assignments = service.bulk_assign(db, user_id, pairs)
-        return ResponseHandler.created(data=assignments, message="Teacher assigned to programs successfully")
+        triples = [
+            (UUID(item["program_id"]), UUID(item["semester_id"]), UUID(item["subject_id"]))
+            for item in payload
+        ]
+        assignments = service.bulk_assign(db, user_id, triples)
+        return ResponseHandler.created(data=assignments, message="Teacher assigned to programs and subjects successfully")
     except Exception as ex:
         logger.error(f"[bulk_assign_teacher] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))

@@ -39,6 +39,10 @@ class IAttendanceRepository(ABC):
         pass
 
     @abstractmethod
+    def get_by_user_and_date_and_subject(self, db: Session, user_id: UUID, date: date, subject_id: UUID) -> Optional[AttendanceRecord]:
+        pass
+
+    @abstractmethod
     def get_by_date(self, db: Session, date: date) -> List[AttendanceRecord]:
         pass
 
@@ -48,4 +52,22 @@ class IAttendanceRepository(ABC):
 
     @abstractmethod
     def get_today(self, db: Session) -> List[AttendanceRecord]:
+        pass
+
+    @abstractmethod
+    def get_by_date_with_filters(
+        self, db: Session, date: date,
+        program_id: Optional[UUID] = None,
+        semester_id: Optional[UUID] = None,
+        subject_id: Optional[UUID] = None,
+    ) -> List[AttendanceRecord]:
+        pass
+
+    @abstractmethod
+    def get_by_date_range_with_filters(
+        self, db: Session, start_date: date, end_date: date,
+        program_id: Optional[UUID] = None,
+        semester_id: Optional[UUID] = None,
+        subject_id: Optional[UUID] = None,
+    ) -> List[AttendanceRecord]:
         pass

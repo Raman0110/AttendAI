@@ -35,6 +35,9 @@ class AppSettings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
+    # Attendance
+    ATTENDANCE_LATE_CUTOFF: str = "09:00"
+
     # Password hashing
     PASSWORD_HASH_ROUNDS: int = 12
 

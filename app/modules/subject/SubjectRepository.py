@@ -1,0 +1,36 @@
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.core.base_repository import BaseRepository
+from app.modules.subject.Contracts.ISubjectRepository import ISubjectRepository
+from app.modules.subject.Subject import Subject
+
+
+class SubjectRepository(BaseRepository[Subject], ISubjectRepository):
+
+    def __init__(self):
+        super().__init__(Subject)
+
+    def get_by_code(self, db: Session, code: str) -> Optional[Subject]:
+        return (
+            db.query(Subject)
+            .filter(Subject.code == code, Subject.is_deleted == False)
+            .first()
+        )
+
+    def get_by_id(self, db: Session, id: UUID) -> Optional[Subject]:
+        return super().get_by_id(db, id)
+
+    def get_all(self, db: Session, skip: int = 0, limit: int = 100):
+        return super().get_all(db, skip=skip, limit=limit)
+
+    def add(self, db: Session, entity: Subject) -> Subject:
+        return super().add(db, entity)
+
+    def update(self, db: Session, entity: Subject) -> Subject:
+        return super().update(db, entity)
+
+    def soft_delete(self, db: Session, entity: Subject) -> Subject:
+        return super().soft_delete(db, entity)

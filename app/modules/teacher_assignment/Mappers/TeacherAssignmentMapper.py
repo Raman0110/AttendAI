@@ -11,6 +11,7 @@ class TeacherAssignmentMapper:
             teacher_id=dto.teacher_id,
             program_id=dto.program_id,
             semester_id=dto.semester_id,
+            subject_id=dto.subject_id,
         )
 
     @staticmethod
@@ -23,6 +24,8 @@ class TeacherAssignmentMapper:
             program_name=entity.program.name if entity.program else None,
             semester_id=entity.semester_id,
             semester_name=entity.semester.name if entity.semester else None,
+            subject_id=entity.subject_id,
+            subject_name=entity.subject.name if entity.subject else None,
             is_active=entity.is_active,
             created_date=entity.created_date,
         )

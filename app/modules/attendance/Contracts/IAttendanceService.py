@@ -7,6 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.modules.attendance.Dtos.AttendanceResponseDto import AttendanceResponseDto
 from app.modules.attendance.Dtos.AttendanceRequestDto import AttendanceCreateRequestDto, AttendanceUpdateRequestDto
+from app.modules.attendance.Dtos.AttendanceSummaryDto import AttendanceSummaryResponseDto
+from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchResponseDto
 
 
 class IAttendanceService(ABC):
@@ -25,6 +27,13 @@ class IAttendanceService(ABC):
 
     @abstractmethod
     def get_by_date_range(self, db: Session, start_date: date, end_date: date) -> List[AttendanceResponseDto]:
+        pass
+
+    @abstractmethod
+    def get_summary(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID,
+        start_date: date, end_date: date,
+    ) -> AttendanceSummaryResponseDto:
         pass
 
     @abstractmethod

@@ -34,5 +34,5 @@ class ITeacherAssignmentRepository(ABC):
         pass
 
     @abstractmethod
-    def get_by_teacher_program_semester(self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID) -> Optional[TeacherAssignment]:
+    def get_by_teacher_program_semester_subject(self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID, subject_id: UUID) -> Optional[TeacherAssignment]:
         pass

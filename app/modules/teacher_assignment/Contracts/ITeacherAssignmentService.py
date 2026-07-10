@@ -19,7 +19,7 @@ class ITeacherAssignmentService(ABC):
         pass
 
     @abstractmethod
-    def bulk_assign(self, db: Session, teacher_id: UUID, program_semester_ids: list[tuple[UUID, UUID]]) -> List[TeacherAssignmentResponseDto]:
+    def bulk_assign(self, db: Session, teacher_id: UUID, program_semester_subject_ids: list[tuple[UUID, UUID, UUID]]) -> List[TeacherAssignmentResponseDto]:
         pass
 
     @abstractmethod
