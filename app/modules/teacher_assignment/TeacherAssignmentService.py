@@ -23,11 +23,11 @@ class TeacherAssignmentService(ITeacherAssignmentService):
         return [TeacherAssignmentMapper.to_response(a) for a in assignments]
 
     def assign(self, db: Session, payload: TeacherAssignmentCreateRequestDto) -> TeacherAssignmentResponseDto:
-        existing = self._repo.get_by_teacher_program_semester(
-            db, payload.teacher_id, payload.program_id, payload.semester_id
+        existing = self._repo.get_by_teacher_program_semester_subject(
+            db, payload.teacher_id, payload.program_id, payload.semester_id, payload.subject_id
         )
         if existing:
-            raise ConflictException("Teacher already assigned to this program and semester")
+            raise ConflictException("Teacher already assigned to this program, semester, and subject")
 
         assignment = TeacherAssignmentMapper.to_entity(payload)
         with UnitOfWork(db) as uow:
@@ -36,16 +36,16 @@ class TeacherAssignmentService(ITeacherAssignmentService):
         return TeacherAssignmentMapper.to_response(assignment)
 
     def bulk_assign(
-        self, db: Session, teacher_id: UUID, program_semester_ids: list[tuple[UUID, UUID]]
+        self, db: Session, teacher_id: UUID, program_semester_subject_ids: list[tuple[UUID, UUID, UUID]]
     ) -> List[TeacherAssignmentResponseDto]:
         results = []
         with UnitOfWork(db) as uow:
-            for program_id, semester_id in program_semester_ids:
-                existing = self._repo.get_by_teacher_program_semester(db, teacher_id, program_id, semester_id)
+            for program_id, semester_id, subject_id in program_semester_subject_ids:
+                existing = self._repo.get_by_teacher_program_semester_subject(db, teacher_id, program_id, semester_id, subject_id)
                 if existing:
                     continue
                 dto = TeacherAssignmentCreateRequestDto(
-                    teacher_id=teacher_id, program_id=program_id, semester_id=semester_id
+                    teacher_id=teacher_id, program_id=program_id, semester_id=semester_id, subject_id=subject_id
                 )
                 assignment = TeacherAssignmentMapper.to_entity(dto)
                 self._repo.add(db, assignment)

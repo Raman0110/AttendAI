@@ -48,3 +48,14 @@ class AuthRepository(BaseRepository[User], IAuthRepository):
 
     def soft_delete(self, db: Session, entity: User) -> User:
         return super().soft_delete(db, entity)
+
+    def get_by_program_semester(self, db: Session, program_id: UUID, semester_id: UUID) -> List[User]:
+        return (
+            db.query(User)
+            .filter(
+                User.program_id == program_id,
+                User.semester_id == semester_id,
+                User.is_deleted == False,
+            )
+            .all()
+        )

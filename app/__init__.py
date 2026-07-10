@@ -11,3 +11,5 @@ from app.modules.face_encoding.FaceEncoding import FaceEncoding
 from app.modules.attendance.AttendanceRecord import AttendanceRecord
 from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
 from app.modules.program_semester.ProgramSemester import ProgramSemester
+from app.modules.class_session.ClassSession import ClassSession
+from app.modules.subject.Subject import Subject

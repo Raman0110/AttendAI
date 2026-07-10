@@ -18,12 +18,31 @@ from app.modules.attendance.Dtos.FaceScanRequestDto import FaceScanRequestDto
 from app.modules.attendance.Dtos.FaceScanBatchRequestDto import FaceScanBatchRequestDto
 from app.modules.attendance.Dtos.FaceScanBatchFromImagesRequestDto import FaceScanBatchFromImagesRequestDto
 from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchResponseDto
+from app.modules.attendance.Dtos.AttendanceSummaryDto import AttendanceSummaryResponseDto
 from app.modules.attendance.AttendanceService import AttendanceService
 
 logger = logging.getLogger(__name__)
 
 router = ApiRouter(prefix="/api/attendance", tags=["Attendance"])
 service = AttendanceService()
+
+
+@router.get("/summary", response_model=ApiResponse[AttendanceSummaryResponseDto])
+def get_summary(
+    program_id: UUID = Query(...),
+    semester_id: UUID = Query(...),
+    subject_id: UUID = Query(...),
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    try:
+        summary = service.get_summary(db, program_id, semester_id, subject_id, start_date, end_date)
+        return ResponseHandler.success(data=summary, message="Attendance summary retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[get_summary] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
 
 
 @router.get("/user/{user_id}", response_model=ApiResponse[List[AttendanceResponseDto]])
@@ -45,12 +64,13 @@ def get_by_date(
     date: date = Query(..., description="Date in YYYY-MM-DD format"),
     program_id: Optional[UUID] = Query(None, description="Filter by program"),
     semester_id: Optional[UUID] = Query(None, description="Filter by semester"),
+    subject_id: Optional[UUID] = Query(None, description="Filter by subject"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        if program_id or semester_id:
-            records = service.get_by_date_with_filters(db, date, program_id, semester_id)
+        if program_id or semester_id or subject_id:
+            records = service.get_by_date_with_filters(db, date, program_id, semester_id, subject_id)
         else:
             records = service.get_by_date(db, date)
         return ResponseHandler.success(data=records, message=f"Attendance records for {date} retrieved successfully")
@@ -102,7 +122,7 @@ def scan_face(
     current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
-        record = service.scan_one(db, payload.encoding)
+        record = service.scan_one(db, payload.encoding, payload.subject_id)
         return ResponseHandler.success(data=record, message="Face scanned successfully")
     except Exception as ex:
         logger.error(f"[scan_face] Error: {ex}")
@@ -116,7 +136,8 @@ def scan_face_batch(
     current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
-        result = service.scan_batch(db, payload.encodings)
+        service._validate_scan_context(db, current_user.id, payload.program_id, payload.semester_id, payload.subject_id)
+        result = service.scan_batch(db, payload.encodings, payload.program_id, payload.semester_id, payload.subject_id)
         return ResponseHandler.success(data=result, message="Batch scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch] Error: {ex}")
@@ -130,7 +151,10 @@ def scan_face_batch_from_images(
     current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
-        result = service.scan_batch_from_images(db, payload.images)
+        result = service.scan_batch_from_images(
+            db, payload.images, payload.program_id, payload.semester_id, payload.subject_id,
+            current_user.id,
+        )
         return ResponseHandler.success(data=result, message="Batch image scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch_from_images] Error: {ex}")

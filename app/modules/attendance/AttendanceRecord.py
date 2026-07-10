@@ -9,7 +9,7 @@ from app.core.base_entity import BaseEntity
 class AttendanceRecord(BaseEntity):
     __tablename__ = "attendance_records"
     __table_args__ = (
-        UniqueConstraint("user_id", "date", name="uq_attendance_user_date"),
+        UniqueConstraint("user_id", "date", "subject_id", name="uq_attendance_user_date_subject"),
         {"schema": "attendance"},
     )
 
@@ -20,9 +20,17 @@ class AttendanceRecord(BaseEntity):
         index=True,
     )
 
+    subject_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("program.subjects.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
     date = Column(Date, nullable=False)
     time = Column(Time, nullable=False)
     status = Column(String(20), nullable=False, default="present")
     confidence = Column(Float, nullable=True)
 
     user = relationship("User")
+    subject = relationship("Subject")

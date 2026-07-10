@@ -20,6 +20,7 @@ class TeacherAssignmentRepository(BaseRepository[TeacherAssignment], ITeacherAss
                 joinedload(TeacherAssignment.teacher),
                 joinedload(TeacherAssignment.program),
                 joinedload(TeacherAssignment.semester),
+                joinedload(TeacherAssignment.subject),
             )
             .filter(
                 TeacherAssignment.teacher_id == teacher_id,
@@ -28,8 +29,8 @@ class TeacherAssignmentRepository(BaseRepository[TeacherAssignment], ITeacherAss
             .all()
         )
 
-    def get_by_teacher_program_semester(
-        self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID
+    def get_by_teacher_program_semester_subject(
+        self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID, subject_id: UUID
     ) -> Optional[TeacherAssignment]:
         return (
             db.query(TeacherAssignment)
@@ -37,6 +38,7 @@ class TeacherAssignmentRepository(BaseRepository[TeacherAssignment], ITeacherAss
                 TeacherAssignment.teacher_id == teacher_id,
                 TeacherAssignment.program_id == program_id,
                 TeacherAssignment.semester_id == semester_id,
+                TeacherAssignment.subject_id == subject_id,
                 TeacherAssignment.is_deleted == False,
             )
             .first()
@@ -63,6 +65,7 @@ class TeacherAssignmentRepository(BaseRepository[TeacherAssignment], ITeacherAss
                 joinedload(TeacherAssignment.teacher),
                 joinedload(TeacherAssignment.program),
                 joinedload(TeacherAssignment.semester),
+                joinedload(TeacherAssignment.subject),
             )
             .filter(TeacherAssignment.id == id, TeacherAssignment.is_deleted == False)
             .first()
@@ -75,6 +78,7 @@ class TeacherAssignmentRepository(BaseRepository[TeacherAssignment], ITeacherAss
                 joinedload(TeacherAssignment.teacher),
                 joinedload(TeacherAssignment.program),
                 joinedload(TeacherAssignment.semester),
+                joinedload(TeacherAssignment.subject),
             )
             .filter(TeacherAssignment.is_deleted == False)
             .offset(skip)

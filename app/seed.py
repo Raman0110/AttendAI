@@ -10,6 +10,7 @@ from app.modules.auth.UserRole import UserRole
 from app.modules.program.Program import Program
 from app.modules.semester.Semester import Semester
 from app.modules.program_semester.ProgramSemester import ProgramSemester
+from app.modules.subject.Subject import Subject
 
 logger = logging.getLogger(__name__)
 
@@ -150,6 +151,32 @@ def seed_program_semesters(db: Session, programs: dict[str, Program], semesters:
     logger.info("Program-semester associations seeded")
 
 
+SAMPLE_SUBJECTS = [
+    {"name": "Mathematics", "code": "MATH", "description": "Advanced Mathematics", "duration": 30},
+    {"name": "Physics", "code": "PHY", "description": "Fundamental Physics", "duration": 30},
+    {"name": "Computer Programming", "code": "PROG", "description": "Introduction to Programming", "duration": 30},
+    {"name": "Data Structures", "code": "DS", "description": "Data Structures and Algorithms", "duration": 30},
+    {"name": "Database Systems", "code": "DB", "description": "Database Management Systems", "duration": 30},
+    {"name": "General", "code": "LEGACY", "description": "Default subject for legacy records", "duration": 0},
+]
+
+
+def seed_subjects(db: Session) -> dict[str, Subject]:
+    subjects = {}
+    for s in SAMPLE_SUBJECTS:
+        existing = db.query(Subject).filter(Subject.code == s["code"], Subject.is_deleted == False).first()
+        if existing:
+            subjects[s["code"]] = existing
+            logger.info(f"Subject '{s['code']}' already exists")
+        else:
+            subject = Subject(name=s["name"], code=s["code"], description=s["description"], duration=s["duration"])
+            db.add(subject)
+            db.flush()
+            subjects[s["code"]] = subject
+            logger.info(f"Created subject '{s['code']}'")
+    return subjects
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -158,6 +185,7 @@ def seed():
         programs = seed_programs(db)
         semesters = seed_semesters(db)
         seed_program_semesters(db, programs, semesters)
+        seed_subjects(db)
         db.commit()
         logger.info("Seed completed successfully")
     except Exception as e:
