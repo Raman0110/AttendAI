@@ -10,6 +10,7 @@ class ClassSessionMapper:
         return ClassSession(
             program_id=dto.program_id,
             semester_id=dto.semester_id,
+            subject_id=dto.subject_id,
             date=dto.date,
             topic=dto.topic,
         )
@@ -22,8 +23,14 @@ class ClassSessionMapper:
             program_name=entity.program.name if entity.program else None,
             semester_id=entity.semester_id,
             semester_name=entity.semester.name if entity.semester else None,
+            subject_id=entity.subject_id,
+            subject_name=entity.subject.name if entity.subject else None,
+            teacher_id=entity.teacher_id,
+            teacher_name=entity.teacher.full_name if entity.teacher else None,
             date=entity.date,
             topic=entity.topic,
+            started_at=entity.started_at,
+            ended_at=entity.ended_at,
             created_at=entity.created_at,
             updated_at=entity.updated_at,
         )

@@ -3,6 +3,7 @@ from uuid import UUID
 from datetime import date
 
 from sqlalchemy.orm import Session
+from sqlalchemy import and_
 
 from app.core.base_repository import BaseRepository
 from app.modules.class_session.Contracts.IClassSessionRepository import IClassSessionRepository
@@ -42,6 +43,55 @@ class ClassSessionRepository(BaseRepository[ClassSession], IClassSessionReposito
                 ClassSession.semester_id == semester_id,
                 ClassSession.date >= start_date,
                 ClassSession.date <= end_date,
+                ClassSession.is_deleted == False,
+            )
+            .count()
+        )
+
+    def get_active(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID, session_date: date,
+    ) -> Optional[ClassSession]:
+        return (
+            db.query(ClassSession)
+            .filter(
+                ClassSession.program_id == program_id,
+                ClassSession.semester_id == semester_id,
+                ClassSession.subject_id == subject_id,
+                ClassSession.date == session_date,
+                ClassSession.ended_at == None,
+                ClassSession.is_deleted == False,
+            )
+            .first()
+        )
+
+    def get_by_program_semester_subject_date(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID, session_date: date,
+    ) -> Optional[ClassSession]:
+        return (
+            db.query(ClassSession)
+            .filter(
+                ClassSession.program_id == program_id,
+                ClassSession.semester_id == semester_id,
+                ClassSession.subject_id == subject_id,
+                ClassSession.date == session_date,
+                ClassSession.is_deleted == False,
+            )
+            .first()
+        )
+
+    def count_ended_by_program_semester_subject_date_range(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID,
+        start_date: date, end_date: date,
+    ) -> int:
+        return (
+            db.query(ClassSession)
+            .filter(
+                ClassSession.program_id == program_id,
+                ClassSession.semester_id == semester_id,
+                ClassSession.subject_id == subject_id,
+                ClassSession.date >= start_date,
+                ClassSession.date <= end_date,
+                ClassSession.ended_at != None,
                 ClassSession.is_deleted == False,
             )
             .count()

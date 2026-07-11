@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 
 MATCH_THRESHOLD = 0.35
 MARGIN = 0.1
+LATE_THRESHOLD_MINUTES = 10
 
 
 def _l2_normalize(v: np.ndarray) -> np.ndarray:
@@ -117,6 +118,8 @@ class AttendanceService(IAttendanceService):
         user = self._auth_repo.get_by_id(db, user_id)
         if not user:
             return False
+        if user.role != "student":
+            return False
         return user.program_id == program_id and user.semester_id == semester_id
 
     def get_by_user(self, db: Session, user_id: UUID) -> List[AttendanceResponseDto]:
@@ -190,8 +193,7 @@ class AttendanceService(IAttendanceService):
 
             confidence = round(1.0 - distance, 4)
             existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
-            cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
-            scan_status = "late" if datetime.now().time() > cutoff else "present"
+            scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
             if existing:
                 results.append(
@@ -236,6 +238,15 @@ class AttendanceService(IAttendanceService):
                     idx += 1
 
         return FaceScanBatchResponseDto(results=results)
+
+    def _get_scan_status(self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID) -> str:
+        today = datetime.now().date()
+        session = self._session_repo.get_active(db, program_id, semester_id, subject_id, today)
+        if session and session.started_at:
+            elapsed = (datetime.now() - session.started_at).total_seconds() / 60
+            if elapsed > LATE_THRESHOLD_MINUTES:
+                return "late"
+        return "present"
 
     def scan_batch_from_images(
         self, db: Session, images: List[str], program_id: UUID, semester_id: UUID, subject_id: UUID,
@@ -278,8 +289,7 @@ class AttendanceService(IAttendanceService):
 
             confidence = round(1.0 - distance, 4)
             existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
-            cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
-            scan_status = "late" if datetime.now().time() > cutoff else "present"
+            scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
             if existing:
                 results.append(
@@ -325,10 +335,11 @@ class AttendanceService(IAttendanceService):
 
         return FaceScanBatchResponseDto(results=results)
 
-    def _create_attendance(self, db: Session, user_id: UUID, subject_id: UUID, distance: float) -> AttendanceResponseDto:
+    def _create_attendance(self, db: Session, user_id: UUID, subject_id: UUID, distance: float, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None) -> AttendanceResponseDto:
         now = datetime.now()
-        cutoff = time.fromisoformat(get_settings().ATTENDANCE_LATE_CUTOFF)
-        status = "late" if now.time() > cutoff else "present"
+        status = "present"
+        if program_id and semester_id:
+            status = self._get_scan_status(db, program_id, semester_id, subject_id)
         dto = AttendanceCreateRequestDto(
             user_id=user_id,
             subject_id=subject_id,
@@ -380,13 +391,13 @@ class AttendanceService(IAttendanceService):
         from app.modules.program.ProgramRepository import ProgramRepository
         from app.modules.semester.SemesterRepository import SemesterRepository
 
-        subject = self._subject_repo.get_by_id(db, subject_id)
-        if not subject:
-            raise NotFoundException(f"Subject with id {subject_id} not found")
-        total_days = subject.duration or 0
+        total_days = self._session_repo.count_ended_by_program_semester_subject_date_range(
+            db, program_id, semester_id, subject_id, start_date, end_date,
+        )
 
         program = ProgramRepository().get_by_id(db, program_id)
         semester = SemesterRepository().get_by_id(db, semester_id)
+        subject = self._subject_repo.get_by_id(db, subject_id)
 
         students = self._auth_repo.get_by_program_semester(db, program_id, semester_id)
         records = self._repo.get_by_date_range_with_filters(
@@ -397,14 +408,14 @@ class AttendanceService(IAttendanceService):
         for r in records:
             uid = r.user_id
             if uid not in record_map:
-                record_map[uid] = {"present": 0, "late": 0}
+                record_map[uid] = {"present": 0, "late": 0, "absent": 0}
             status = r.status.lower()
-            if status in ("present", "late"):
+            if status in ("present", "late", "absent"):
                 record_map[uid][status] = record_map[uid].get(status, 0) + 1
 
         student_summaries = []
         for student in students:
-            counts = record_map.get(student.id, {"present": 0, "late": 0})
+            counts = record_map.get(student.id, {"present": 0, "late": 0, "absent": 0})
             present = counts["present"]
             late = counts["late"]
             absent = max(0, total_days - present - late)

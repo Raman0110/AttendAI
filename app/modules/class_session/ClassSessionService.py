@@ -1,18 +1,19 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
-from datetime import date
+from datetime import date, datetime
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import NotFoundException, ConflictException
+from app.core.exceptions import NotFoundException, ConflictException, BadRequestException
 from app.core.unit_of_work import UnitOfWork
 from app.modules.class_session.Contracts.IClassSessionService import IClassSessionService
 from app.modules.class_session.Contracts.IClassSessionRepository import IClassSessionRepository
-from app.modules.class_session.Dtos.ClassSessionRequestDto import ClassSessionCreateRequestDto
+from app.modules.class_session.Dtos.ClassSessionRequestDto import ClassSessionCreateRequestDto, ClassSessionStartRequestDto
 from app.modules.class_session.Dtos.ClassSessionResponseDto import ClassSessionResponseDto
 from app.modules.class_session.Mappers.ClassSessionMapper import ClassSessionMapper
 from app.modules.class_session.ClassSessionRepository import ClassSessionRepository
+from app.modules.class_session.ClassSession import ClassSession
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +24,11 @@ class ClassSessionService(IClassSessionService):
         self._repo: IClassSessionRepository = ClassSessionRepository()
 
     def create(self, db: Session, payload: ClassSessionCreateRequestDto) -> ClassSessionResponseDto:
-        existing = self._repo.get_by_program_semester_date_range(
-            db, payload.program_id, payload.semester_id, payload.date, payload.date,
+        existing = self._repo.get_by_program_semester_subject_date(
+            db, payload.program_id, payload.semester_id, payload.subject_id, payload.date,
         )
         if existing:
-            raise ConflictException(f"Session already exists for this program/semester on {payload.date}")
+            raise ConflictException(f"Session already exists for this program/semester/subject on {payload.date}")
 
         entity = ClassSessionMapper.to_entity(payload)
         with UnitOfWork(db) as uow:
@@ -55,3 +56,63 @@ class ClassSessionService(IClassSessionService):
         start_date: date, end_date: date,
     ) -> int:
         return self._repo.count_by_program_semester_date_range(db, program_id, semester_id, start_date, end_date)
+
+    def start_session(
+        self, db: Session, payload: ClassSessionStartRequestDto, teacher_id: UUID,
+    ) -> ClassSessionResponseDto:
+        now = datetime.now()
+        existing = self._repo.get_by_program_semester_subject_date(
+            db, payload.program_id, payload.semester_id, payload.subject_id, now.date(),
+        )
+        if existing:
+            if existing.ended_at is None:
+                return ClassSessionMapper.to_response(existing)
+            existing.ended_at = None
+            with UnitOfWork(db) as uow:
+                self._repo.update(db, existing)
+                uow.commit()
+            return ClassSessionMapper.to_response(existing)
+
+        entity = ClassSession(
+            program_id=payload.program_id,
+            semester_id=payload.semester_id,
+            subject_id=payload.subject_id,
+            teacher_id=teacher_id,
+            date=now.date(),
+            topic=None,
+            started_at=now,
+            ended_at=None,
+        )
+        with UnitOfWork(db) as uow:
+            self._repo.add(db, entity)
+            uow.commit()
+        return ClassSessionMapper.to_response(entity)
+
+    def end_session(self, db: Session, session_id: UUID) -> Optional[ClassSessionResponseDto]:
+        session = self._repo.get_by_id(db, session_id)
+        if not session:
+            raise NotFoundException(f"Class session with id {session_id} not found")
+        if session.ended_at is not None:
+            raise BadRequestException("Session already ended")
+        now = datetime.now()
+        session.ended_at = now
+        with UnitOfWork(db) as uow:
+            self._repo.update(db, session)
+            uow.commit()
+        return ClassSessionMapper.to_response(session)
+
+    def get_active_session(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID, session_date: date,
+    ) -> Optional[ClassSessionResponseDto]:
+        session = self._repo.get_active(db, program_id, semester_id, subject_id, session_date)
+        if not session:
+            return None
+        return ClassSessionMapper.to_response(session)
+
+    def count_ended_sessions(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID,
+        start_date: date, end_date: date,
+    ) -> int:
+        return self._repo.count_ended_by_program_semester_subject_date_range(
+            db, program_id, semester_id, subject_id, start_date, end_date,
+        )
