@@ -244,8 +244,11 @@ class AttendanceService(IAttendanceService):
         session = self._session_repo.get_active(db, program_id, semester_id, subject_id, today)
         if session and session.started_at:
             elapsed = (datetime.now() - session.started_at).total_seconds() / 60
+            logger.info(f"[_get_scan_status] session found: id={session.id}, started_at={session.started_at}, elapsed={elapsed:.2f}min")
             if elapsed > LATE_THRESHOLD_MINUTES:
                 return "late"
+        else:
+            logger.info(f"[_get_scan_status] no active session found: program={program_id}, semester={semester_id}, subject={subject_id}, session={session}")
         return "present"
 
     def scan_batch_from_images(
@@ -360,7 +363,16 @@ class AttendanceService(IAttendanceService):
             raise ConflictException(
                 f"Attendance already recorded for user {payload.user_id} on {payload.date} for subject {payload.subject_id}"
             )
+        status = payload.status
+        logger.info(f"[create] payload: program_id={payload.program_id}, semester_id={payload.semester_id}, subject_id={payload.subject_id}, status={status}")
+        if status != "absent" and payload.program_id and payload.semester_id:
+            scan_status = self._get_scan_status(db, payload.program_id, payload.semester_id, payload.subject_id)
+            logger.info(f"[create] scan_status={scan_status}, elapsed check with program={payload.program_id}, semester={payload.semester_id}")
+            if scan_status == "late":
+                status = "late"
+        logger.info(f"[create] final status={status}")
         record = AttendanceMapper.to_entity(payload)
+        record.status = status
         with UnitOfWork(db) as uow:
             self._repo.add(db, record)
             uow.commit()
