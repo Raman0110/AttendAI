@@ -106,5 +106,8 @@ class ClassSessionRepository(BaseRepository[ClassSession], IClassSessionReposito
     def add(self, db: Session, entity: ClassSession) -> ClassSession:
         return super().add(db, entity)
 
+    def update(self, db: Session, entity: ClassSession) -> ClassSession:
+        return super().update(db, entity)
+
     def soft_delete(self, db: Session, entity: ClassSession) -> ClassSession:
         return super().soft_delete(db, entity)

@@ -23,6 +23,10 @@ class IClassSessionRepository(ABC):
         pass
 
     @abstractmethod
+    def update(self, db: Session, entity: ClassSession) -> ClassSession:
+        pass
+
+    @abstractmethod
     def soft_delete(self, db: Session, entity: ClassSession) -> ClassSession:
         pass
 

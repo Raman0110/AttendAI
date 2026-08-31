@@ -1,4 +1,4 @@
-from typing import List, Optional, Tuple
+from typing import Any, List, Tuple, cast
 from uuid import UUID
 
 import numpy as np
@@ -10,7 +10,7 @@ from app.modules.face_recognition.FaceDetector import FaceDetector
 from app.modules.face_recognition.FaceMatcher import FaceMatcher
 from app.modules.face_recognition.Dtos.FaceRecognitionDto import DetectedFaceDto, MatchResultDto
 from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
-from app.modules.student.StudentRepository import StudentRepository
+from app.modules.auth.AuthRepository import AuthRepository
 
 
 class FaceProcessor:
@@ -34,7 +34,7 @@ class FaceProcessor:
         self._detector = detector or FaceDetector()
         self._matcher = matcher or FaceMatcher()
         self._encoding_repo = FaceEncodingRepository()
-        self._student_repo = StudentRepository()
+        self._user_repo = AuthRepository()
 
     def process_image(
         self, db: Session, image: np.ndarray, threshold: float = 0.5
@@ -56,7 +56,7 @@ class FaceProcessor:
             return [], []
 
         try:
-            import face_recognition
+            face_recognition = cast(Any, __import__("face_recognition"))
             face_encodings = face_recognition.face_encodings(image, face_locations)
         except ImportError:
             face_encodings = [np.zeros(128) for _ in face_locations]
@@ -78,7 +78,7 @@ class FaceProcessor:
                 result = self._matcher.find_nearest_match(face_encoding, enrolled, threshold)
                 if result:
                     student_id, confidence = result
-                    student = self._student_repo.get_by_id(db, UUID(student_id))
+                    student = self._user_repo.get_by_id(db, UUID(student_id))
                     match_result = MatchResultDto(
                         student_id=UUID(student_id),
                         student_name=student.full_name if student else None,
@@ -108,4 +108,4 @@ class FaceProcessor:
             .filter(FaceEncoding.is_deleted == False)
             .all()
         )
-        return [(str(e.student_id), np.array(e.encoding, dtype=np.float64)) for e in encodings]
+        return [(str(e.user_id), np.array(e.encoding, dtype=np.float64)) for e in encodings if e.encoding is not None]

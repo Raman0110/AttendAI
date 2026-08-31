@@ -15,7 +15,7 @@ class AppSettings(BaseSettings):
     )
 
     # Database
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/attendai"
+    DATABASE_URL: str = "postgresql://postgres:P%40ssw0rd@localhost:5433/attendai"
 
     # App
     APP_NAME: str = "AttendAI"
@@ -45,6 +45,18 @@ class AppSettings(BaseSettings):
     CORS_ALLOW_CREDENTIALS: bool = True
     CORS_ALLOW_METHODS: list[str] = Field(default_factory=lambda: ["*"])
     CORS_ALLOW_HEADERS: list[str] = Field(default_factory=lambda: ["*"])
+
+    @field_validator("DEBUG", mode="before")
+    @classmethod
+    def parse_debug(cls, v: Any) -> bool:
+        """Parse DEBUG from bool-like values or deployment mode strings."""
+        if isinstance(v, str):
+            value = v.strip().lower()
+            if value in {"1", "true", "yes", "on", "debug", "development", "dev"}:
+                return True
+            if value in {"0", "false", "no", "off", "release", "production", "prod"}:
+                return False
+        return bool(v)
 
     @field_validator("SECRET_KEY")
     @classmethod

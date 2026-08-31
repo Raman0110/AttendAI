@@ -2,7 +2,6 @@ import base64
 import logging
 import threading
 from typing import Optional
-
 import cv2
 import numpy as np
 from insightface.app import FaceAnalysis
@@ -41,10 +40,13 @@ class FaceAnalyzer:
 
     def extract(self, image_base64: str) -> Optional[dict]:
         self._ensure_loaded()
+        app = self._app
+        if app is None:
+            return None
         img = self._decode_base64(image_base64)
         if img is None:
             return None
-        faces = self._app.get(img)
+        faces = app.get(img)
         if not faces:
             return None
         face = faces[0]
@@ -52,18 +54,22 @@ class FaceAnalyzer:
         return {
             "embedding": embedding.tolist(),
             "box": face.bbox.astype(float).tolist(),
+            "landmarks": face.kps.astype(float).tolist() if getattr(face, "kps", None) is not None else None,
             "det_score": float(face.det_score),
         }
 
     def extract_batch(self, images_base64: list[str]) -> list[Optional[dict]]:
         self._ensure_loaded()
+        app = self._app
+        if app is None:
+            return [None for _ in images_base64]
         results: list[Optional[dict]] = []
         for b64 in images_base64:
             img = self._decode_base64(b64)
             if img is None:
                 results.append(None)
                 continue
-            faces = self._app.get(img)
+            faces = app.get(img)
             if not faces:
                 results.append(None)
                 continue
@@ -71,6 +77,7 @@ class FaceAnalyzer:
             results.append({
                 "embedding": face.normed_embedding.tolist(),
                 "box": face.bbox.astype(float).tolist(),
+                "landmarks": face.kps.astype(float).tolist() if getattr(face, "kps", None) is not None else None,
                 "det_score": float(face.det_score),
             })
         return results

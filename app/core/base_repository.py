@@ -1,12 +1,16 @@
-from typing import Generic, List, Optional, Type, TypeVar
+from typing import Any, Generic, List, Optional, Protocol, Type, TypeVar
 from uuid import UUID
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.base_entity import BaseEntity
 
-T = TypeVar("T", bound=BaseEntity)
+class RepositoryModel(Protocol):
+    id: Any
+    is_deleted: Any
+
+
+T = TypeVar("T", bound=RepositoryModel)
 
 
 class BaseRepository(Generic[T]):

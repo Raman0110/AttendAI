@@ -53,7 +53,7 @@ class FaceMatcher(IFaceMatcher):
 
         query = np.array(query_encoding, dtype=np.float64).flatten()
         min_distance = float("inf")
-        matched_id = None
+        matched_id: str | None = None
 
         for student_id, stored_encoding in enrolled_encodings:
             stored = np.array(stored_encoding, dtype=np.float64).flatten()
@@ -64,7 +64,7 @@ class FaceMatcher(IFaceMatcher):
                 min_distance = d
                 matched_id = student_id
 
-        if min_distance < threshold:
+        if min_distance < threshold and matched_id is not None:
             confidence = self._distance_to_confidence(min_distance, threshold)
             return (matched_id, confidence)
 

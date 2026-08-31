@@ -1,15 +1,13 @@
-import math
 import logging
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, cast
 from uuid import UUID
-from datetime import date, datetime, time
+from datetime import date, datetime
 
 import numpy as np
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, BadRequestException, ConflictException
 from app.core.face_analyzer import FaceAnalyzer
-from app.core.config import get_settings
 from app.core.unit_of_work import UnitOfWork
 from app.modules.attendance.Contracts.IAttendanceService import IAttendanceService
 from app.modules.attendance.Contracts.IAttendanceRepository import IAttendanceRepository
@@ -17,6 +15,7 @@ from app.modules.attendance.Dtos.AttendanceRequestDto import AttendanceCreateReq
 from app.modules.attendance.Dtos.AttendanceResponseDto import AttendanceResponseDto
 from app.modules.attendance.Dtos.FaceScanBatchResponseDto import FaceScanBatchResponseDto, ScanMatchResult
 from app.modules.attendance.Mappers.AttendanceMapper import AttendanceMapper
+from app.modules.attendance.AttendanceRecord import AttendanceRecord
 from app.modules.attendance.AttendanceRepository import AttendanceRepository
 from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
 from app.modules.class_session.ClassSessionRepository import ClassSessionRepository
@@ -30,6 +29,9 @@ logger = logging.getLogger(__name__)
 MATCH_THRESHOLD = 0.35
 MARGIN = 0.1
 LATE_THRESHOLD_MINUTES = 10
+
+BatchRecord = Tuple[AttendanceRecord, Optional[str], float]
+ImageBatchRecord = Tuple[AttendanceRecord, Optional[str], float, Optional[List[float]], Optional[List[List[float]]]]
 
 
 def _l2_normalize(v: np.ndarray) -> np.ndarray:
@@ -62,15 +64,17 @@ def _find_best_match(
         if vec is None:
             continue
         vec = _l2_normalize(vec)
-        uid = fe.user_id
+        uid = cast(UUID, fe.user_id)
         user_vectors.setdefault(uid, []).append(vec)
-        if fe.user and fe.user.full_name and uid not in user_names:
-            user_names[uid] = fe.user.full_name
+        user = fe.user
+        user_full_name = cast(Optional[str], user.full_name) if user is not None else None
+        if user_full_name and uid not in user_names:
+            user_names[uid] = user_full_name
 
     if not user_vectors:
         return None, 1.0, None
 
-    distances: list[tuple[UUID, float, str]] = []
+    distances: list[tuple[UUID, float, Optional[str]]] = []
     for uid, vecs in user_vectors.items():
         centroid = np.mean(vecs, axis=0)
         centroid = _l2_normalize(centroid)
@@ -105,22 +109,25 @@ class AttendanceService(IAttendanceService):
 
     def _validate_scan_context(self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID, subject_id: UUID) -> None:
         assignment = self._assignment_repo.get_by_teacher_program_semester_subject(db, teacher_id, program_id, semester_id, subject_id)
-        if not assignment:
+        if assignment is None:
             raise BadRequestException("You are not assigned to teach this subject for the selected program and semester")
 
         subject = self._subject_repo.get_by_id(db, subject_id)
-        if not subject:
+        if subject is None:
             raise NotFoundException(f"Subject with id {subject_id} not found")
-        if subject.duration is None or subject.duration <= 0:
+        subject_duration = cast(Optional[int], subject.duration)
+        if subject_duration is None or subject_duration <= 0:
             raise BadRequestException("Subject duration not set by admin. Scanning is disabled until duration is configured.")
 
     def _validate_student_enrollment(self, db: Session, user_id: UUID, program_id: UUID, semester_id: UUID) -> bool:
         user = self._auth_repo.get_by_id(db, user_id)
-        if not user:
+        if user is None:
             return False
         if user.role != "student":
             return False
-        return user.program_id == program_id and user.semester_id == semester_id
+        user_program_id = cast(Optional[UUID], user.program_id)
+        user_semester_id = cast(Optional[UUID], user.semester_id)
+        return user_program_id == program_id and user_semester_id == semester_id
 
     def get_by_user(self, db: Session, user_id: UUID) -> List[AttendanceResponseDto]:
         records = self._repo.get_by_user(db, user_id)
@@ -128,7 +135,7 @@ class AttendanceService(IAttendanceService):
 
     def get_by_id(self, db: Session, record_id: UUID) -> AttendanceResponseDto:
         record = self._repo.get_by_id(db, record_id)
-        if not record:
+        if record is None:
             raise NotFoundException(f"Attendance record with id {record_id} not found")
         return AttendanceMapper.to_response(record)
 
@@ -159,7 +166,7 @@ class AttendanceService(IAttendanceService):
             raise NotFoundException("Face not recognized")
 
         existing = self._repo.get_by_user_and_date_and_subject(db, matched_user_id, datetime.now().date(), subject_id)
-        if existing:
+        if existing is not None:
             return AttendanceMapper.to_response(existing)
 
         return self._create_attendance(db, matched_user_id, subject_id, distance)
@@ -174,7 +181,7 @@ class AttendanceService(IAttendanceService):
             return FaceScanBatchResponseDto(results=results)
 
         today = datetime.now().date()
-        new_records: List[tuple] = []
+        new_records: List[BatchRecord] = []
 
         for enc in encodings:
             user_id, distance, user_name = _find_best_match(enc, all_encodings, MATCH_THRESHOLD)
@@ -195,7 +202,7 @@ class AttendanceService(IAttendanceService):
             existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
             scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
-            if existing:
+            if existing is not None:
                 results.append(
                     ScanMatchResult(
                         user_id=user_id,
@@ -229,7 +236,7 @@ class AttendanceService(IAttendanceService):
                     record, user_name, confidence = new_records[idx]
                     att = AttendanceMapper.to_response(record)
                     results[i] = ScanMatchResult(
-                        user_id=record.user_id,
+                        user_id=cast(UUID, record.user_id),
                         user_name=user_name,
                         confidence=confidence,
                         status="matched",
@@ -242,12 +249,17 @@ class AttendanceService(IAttendanceService):
     def _get_scan_status(self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID) -> str:
         today = datetime.now().date()
         session = self._session_repo.get_active(db, program_id, semester_id, subject_id, today)
-        if session and session.started_at:
-            elapsed = (datetime.now() - session.started_at).total_seconds() / 60
-            logger.info(f"[_get_scan_status] session found: id={session.id}, started_at={session.started_at}, elapsed={elapsed:.2f}min")
-            if elapsed > LATE_THRESHOLD_MINUTES:
-                return "late"
+        if session is not None:
+            started_at = cast(Optional[datetime], session.started_at)
+            if started_at is not None:
+                elapsed = (datetime.now() - started_at).total_seconds() / 60
+                logger.info(f"[_get_scan_status] session found: id={session.id}, started_at={started_at}, elapsed={elapsed:.2f}min")
+                if elapsed > LATE_THRESHOLD_MINUTES:
+                    return "late"
         else:
+            started_at = None
+
+        if started_at is None:
             logger.info(f"[_get_scan_status] no active session found: program={program_id}, semester={semester_id}, subject={subject_id}, session={session}")
         return "present"
 
@@ -268,17 +280,19 @@ class AttendanceService(IAttendanceService):
 
         embeddings = analyzer.extract_batch(images)
         today = datetime.now().date()
-        new_records: List[tuple] = []
+        new_records: List[ImageBatchRecord] = []
 
         for emb_result in embeddings:
             if emb_result is None:
                 results.append(ScanMatchResult(status="unrecognized"))
                 continue
 
-            embedding = emb_result["embedding"]
+            embedding = cast(List[float], emb_result["embedding"])
+            box = cast(Optional[List[float]], emb_result.get("box"))
+            landmarks = cast(Optional[List[List[float]]], emb_result.get("landmarks"))
             user_id, distance, user_name = _find_best_match(embedding, all_encodings, MATCH_THRESHOLD)
             if user_id is None:
-                results.append(ScanMatchResult(status="unrecognized"))
+                results.append(ScanMatchResult(status="unrecognized", box=box, landmarks=landmarks))
                 continue
 
             if not self._validate_student_enrollment(db, user_id, program_id, semester_id):
@@ -287,6 +301,8 @@ class AttendanceService(IAttendanceService):
                     user_name=user_name,
                     confidence=round(1.0 - distance, 4),
                     status="not_enrolled",
+                    box=box,
+                    landmarks=landmarks,
                 ))
                 continue
 
@@ -294,7 +310,7 @@ class AttendanceService(IAttendanceService):
             existing = self._repo.get_by_user_and_date_and_subject(db, user_id, today, subject_id)
             scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
-            if existing:
+            if existing is not None:
                 results.append(
                     ScanMatchResult(
                         user_id=user_id,
@@ -302,6 +318,8 @@ class AttendanceService(IAttendanceService):
                         confidence=confidence,
                         status="already_marked",
                         attendance=AttendanceMapper.to_response(existing),
+                        box=box,
+                        landmarks=landmarks,
                     )
                 )
             else:
@@ -314,25 +332,27 @@ class AttendanceService(IAttendanceService):
                     confidence=confidence,
                 )
                 record = AttendanceMapper.to_entity(dto)
-                new_records.append((record, user_name, confidence))
+                new_records.append((record, user_name, confidence, box, landmarks))
                 results.append(ScanMatchResult(status="pending"))
 
         if new_records:
             with UnitOfWork(db) as uow:
-                for record, _, _ in new_records:
+                for record, _, _, _, _ in new_records:
                     self._repo.add(db, record)
                 uow.commit()
             idx = 0
             for i, r in enumerate(results):
                 if r.status == "pending":
-                    record, user_name, confidence = new_records[idx]
+                    record, user_name, confidence, box, landmarks = new_records[idx]
                     att = AttendanceMapper.to_response(record)
                     results[i] = ScanMatchResult(
-                        user_id=record.user_id,
+                        user_id=cast(UUID, record.user_id),
                         user_name=user_name,
                         confidence=confidence,
                         status="matched",
                         attendance=att,
+                        box=box,
+                        landmarks=landmarks,
                     )
                     idx += 1
 
@@ -341,7 +361,7 @@ class AttendanceService(IAttendanceService):
     def _create_attendance(self, db: Session, user_id: UUID, subject_id: UUID, distance: float, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None) -> AttendanceResponseDto:
         now = datetime.now()
         status = "present"
-        if program_id and semester_id:
+        if program_id is not None and semester_id is not None:
             status = self._get_scan_status(db, program_id, semester_id, subject_id)
         dto = AttendanceCreateRequestDto(
             user_id=user_id,
@@ -359,20 +379,20 @@ class AttendanceService(IAttendanceService):
 
     def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
         existing = self._repo.get_by_user_and_date_and_subject(db, payload.user_id, payload.date, payload.subject_id)
-        if existing:
+        if existing is not None:
             raise ConflictException(
                 f"Attendance already recorded for user {payload.user_id} on {payload.date} for subject {payload.subject_id}"
             )
         status = payload.status
         logger.info(f"[create] payload: program_id={payload.program_id}, semester_id={payload.semester_id}, subject_id={payload.subject_id}, status={status}")
-        if status != "absent" and payload.program_id and payload.semester_id:
+        if status != "absent" and payload.program_id is not None and payload.semester_id is not None:
             scan_status = self._get_scan_status(db, payload.program_id, payload.semester_id, payload.subject_id)
             logger.info(f"[create] scan_status={scan_status}, elapsed check with program={payload.program_id}, semester={payload.semester_id}")
             if scan_status == "late":
                 status = "late"
         logger.info(f"[create] final status={status}")
         record = AttendanceMapper.to_entity(payload)
-        record.status = status
+        setattr(record, "status", status)
         with UnitOfWork(db) as uow:
             self._repo.add(db, record)
             uow.commit()
@@ -380,7 +400,7 @@ class AttendanceService(IAttendanceService):
 
     def update(self, db: Session, record_id: UUID, payload: AttendanceUpdateRequestDto) -> AttendanceResponseDto:
         record = self._repo.get_by_id(db, record_id)
-        if not record:
+        if record is None:
             raise NotFoundException(f"Attendance record with id {record_id} not found")
         record = AttendanceMapper.to_updated_entity(record, payload)
         with UnitOfWork(db) as uow:
@@ -390,7 +410,7 @@ class AttendanceService(IAttendanceService):
 
     def delete(self, db: Session, record_id: UUID) -> None:
         record = self._repo.get_by_id(db, record_id)
-        if not record:
+        if record is None:
             raise NotFoundException(f"Attendance record with id {record_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, record)
@@ -418,23 +438,25 @@ class AttendanceService(IAttendanceService):
 
         record_map: dict[UUID, dict[str, int]] = {}
         for r in records:
-            uid = r.user_id
+            uid = cast(UUID, r.user_id)
             if uid not in record_map:
                 record_map[uid] = {"present": 0, "late": 0, "absent": 0}
-            status = r.status.lower()
+            status = cast(str, r.status).lower()
             if status in ("present", "late", "absent"):
                 record_map[uid][status] = record_map[uid].get(status, 0) + 1
 
         student_summaries = []
         for student in students:
-            counts = record_map.get(student.id, {"present": 0, "late": 0, "absent": 0})
+            student_id = cast(UUID, student.id)
+            student_name = cast(Optional[str], student.full_name) or cast(str, student.username)
+            counts = record_map.get(student_id, {"present": 0, "late": 0, "absent": 0})
             present = counts["present"]
             late = counts["late"]
             absent = max(0, total_days - present - late)
             percentage = round(((present + late) / total_days * 100) if total_days > 0 else 0, 1)
             student_summaries.append(AttendanceSummaryDto(
-                user_id=student.id,
-                user_name=student.full_name or student.username,
+                user_id=student_id,
+                user_name=student_name,
                 total_days=total_days,
                 present_days=present,
                 late_days=late,
@@ -442,13 +464,17 @@ class AttendanceService(IAttendanceService):
                 percentage=percentage,
             ))
 
+        program_name = cast(Optional[str], program.name) if program is not None else None
+        semester_name = cast(Optional[str], semester.name) if semester is not None else None
+        subject_name = cast(Optional[str], subject.name) if subject is not None else None
+
         return AttendanceSummaryResponseDto(
             program_id=program_id,
-            program_name=program.name if program else None,
+            program_name=program_name,
             semester_id=semester_id,
-            semester_name=semester.name if semester else None,
+            semester_name=semester_name,
             subject_id=subject_id,
-            subject_name=subject.name if subject else None,
+            subject_name=subject_name,
             start_date=start_date,
             end_date=end_date,
             total_class_days=total_days,

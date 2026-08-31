@@ -1,4 +1,4 @@
-from typing import List, Tuple
+from typing import Any, List, Tuple, cast
 
 import numpy as np
 import cv2
@@ -43,7 +43,7 @@ class FaceDetector(IFaceDetector):
             List of bounding boxes as (top, right, bottom, left) tuples.
         """
         try:
-            import face_recognition
+            face_recognition = cast(Any, __import__("face_recognition"))
             face_locations = face_recognition.face_locations(
                 image,
                 number_of_times_to_upsample=self.upsample,
@@ -67,7 +67,8 @@ class FaceDetector(IFaceDetector):
         gray = cv2.resize(gray, (0, 0), fx=0.5, fy=0.5)
 
         hog = cv2.HOGDescriptor()
-        hog.setSVMDetector(cv2.HOGDescriptor_getDefaultPeopleDetector())
+        default_people_detector = getattr(cv2, "HOGDescriptor_getDefaultPeopleDetector")
+        hog.setSVMDetector(default_people_detector())
 
         faces, weights = hog.detectMultiScale(
             gray,

@@ -38,8 +38,8 @@ def decode_token(token: str) -> TokenData:
         user_id = payload.get("sub")
         username = payload.get("username")
         role = payload.get("role")
-        if not user_id or not username:
+        if not user_id or not username or not role:
             raise UnauthorizedException("Invalid token")
-        return TokenData(user_id=UUID(user_id), username=username, role=role)
+        return TokenData(user_id=UUID(str(user_id)), username=str(username), role=str(role))
     except JWTError:
         raise UnauthorizedException("Could not validate credentials")
