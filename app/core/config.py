@@ -16,6 +16,7 @@ class AppSettings(BaseSettings):
 
     # Database
     DATABASE_URL: str = "postgresql://postgres:P%40ssw0rd@localhost:5433/attendai"
+    SQL_ECHO: bool = False
 
     # App
     APP_NAME: str = "AttendAI"

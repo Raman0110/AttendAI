@@ -1,9 +1,12 @@
 import base64
+import contextlib
+import io
 import logging
 import threading
 from typing import Optional
 import cv2
 import numpy as np
+import onnxruntime as ort
 from insightface.app import FaceAnalysis
 
 logger = logging.getLogger(__name__)
@@ -31,11 +34,20 @@ class FaceAnalyzer:
         if self._app is not None:
             return
         logger.info("Initializing InsightFace FaceAnalysis (buffalo_l)...")
-        self._app = FaceAnalysis(
-            name="buffalo_l",
-            allowed_modules=["detection", "recognition"],
+        available_providers = ort.get_available_providers()
+        providers = (
+            ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            if "CUDAExecutionProvider" in available_providers
+            else ["CPUExecutionProvider"]
         )
-        self._app.prepare(ctx_id=0, det_size=(640, 640))
+        ctx_id = 0 if "CUDAExecutionProvider" in providers else -1
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self._app = FaceAnalysis(
+                name="buffalo_l",
+                allowed_modules=["detection", "recognition"],
+                providers=providers,
+            )
+            self._app.prepare(ctx_id=ctx_id, det_size=(640, 640))
         logger.info("FaceAnalysis ready")
 
     def extract(self, image_base64: str) -> Optional[dict]:
