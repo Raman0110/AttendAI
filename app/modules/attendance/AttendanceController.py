@@ -137,7 +137,7 @@ def scan_face_batch(
 ):
     try:
         service._validate_scan_context(db, current_user.id, payload.program_id, payload.semester_id, payload.subject_id)
-        result = service.scan_batch(db, payload.encodings, payload.program_id, payload.semester_id, payload.subject_id)
+        result = service.scan_batch(db, payload.encodings, payload.program_id, payload.semester_id, payload.subject_id, suppress_already_marked=payload.suppress_already_marked)
         return ResponseHandler.success(data=result, message="Batch scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch] Error: {ex}")
@@ -154,6 +154,7 @@ def scan_face_batch_from_images(
         result = service.scan_batch_from_images(
             db, payload.images, payload.program_id, payload.semester_id, payload.subject_id,
             current_user.id,
+            suppress_already_marked=payload.suppress_already_marked,
         )
         return ResponseHandler.success(data=result, message="Batch image scan completed")
     except Exception as ex:

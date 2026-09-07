@@ -23,14 +23,14 @@ class ClassSessionService(IClassSessionService):
     def __init__(self):
         self._repo: IClassSessionRepository = ClassSessionRepository()
 
-    def create(self, db: Session, payload: ClassSessionCreateRequestDto) -> ClassSessionResponseDto:
+    def create(self, db: Session, payload: ClassSessionCreateRequestDto, teacher_id: UUID) -> ClassSessionResponseDto:
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, payload.date,
         )
         if existing:
             raise ConflictException(f"Session already exists for this program/semester/subject on {payload.date}")
 
-        entity = ClassSessionMapper.to_entity(payload)
+        entity = ClassSessionMapper.to_entity(payload, teacher_id=teacher_id)
         with UnitOfWork(db) as uow:
             self._repo.add(db, entity)
             uow.commit()
@@ -64,10 +64,17 @@ class ClassSessionService(IClassSessionService):
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, now.date(),
         )
+        # Clear already-marked cache for this session when (re)starting - fresh toasts
+        try:
+            from app.modules.attendance.AlreadyMarkedCache import clear
+            clear(payload.program_id, payload.semester_id, payload.subject_id, now.date())
+        except Exception:
+            pass
         if existing:
             if existing.ended_at is None:
                 return ClassSessionMapper.to_response(existing)
             existing.ended_at = None
+            existing.started_at = now
             with UnitOfWork(db) as uow:
                 self._repo.update(db, existing)
                 uow.commit()
@@ -99,6 +106,12 @@ class ClassSessionService(IClassSessionService):
         with UnitOfWork(db) as uow:
             self._repo.update(db, session)
             uow.commit()
+        # Clear cache when session ends - next session will get fresh toasts
+        try:
+            from app.modules.attendance.AlreadyMarkedCache import clear
+            clear(session.program_id, session.semester_id, session.subject_id, session.date)
+        except Exception:
+            pass
         return ClassSessionMapper.to_response(session)
 
     def get_active_session(

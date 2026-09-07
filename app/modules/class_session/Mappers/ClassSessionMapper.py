@@ -6,13 +6,21 @@ from app.modules.class_session.Dtos.ClassSessionResponseDto import ClassSessionR
 class ClassSessionMapper:
 
     @staticmethod
-    def to_entity(dto: ClassSessionCreateRequestDto) -> ClassSession:
+    def to_entity(dto: ClassSessionCreateRequestDto, teacher_id=None) -> ClassSession:
+        from datetime import datetime
+        # Use provided teacher_id or generate a fallback (will be set by service)
+        # started_at is required NOT NULL; default to now combined with dto.date for consistency
+        now = datetime.now()
+        started_at = datetime.combine(dto.date, now.time()) if dto.date else now
         return ClassSession(
             program_id=dto.program_id,
             semester_id=dto.semester_id,
             subject_id=dto.subject_id,
+            teacher_id=teacher_id,
             date=dto.date,
             topic=dto.topic,
+            started_at=started_at,
+            ended_at=None,
         )
 
     @staticmethod

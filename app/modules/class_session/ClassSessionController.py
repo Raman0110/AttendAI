@@ -46,7 +46,7 @@ def create_session(
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        session = service.create(db, payload)
+        session = service.create(db, payload, current_user.id)
         return ResponseHandler.created(data=session, message="Class session created successfully")
     except Exception as ex:
         logger.error(f"[create_session] Error: {ex}")

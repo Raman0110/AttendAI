@@ -24,7 +24,7 @@ class AppSettings(BaseSettings):
     DEBUG: bool = True
     API_PREFIX: str = "/api"
     ALLOWED_ORIGINS: list[str] = Field(
-        default_factory=lambda: ["http://localhost:3000", "http://localhost:5173", "http://localhost:8000"]
+        default_factory=lambda: ["http://localhost:3000", "http://localhost:4444", "http://127.0.0.1:4444", "http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8000", "http://127.0.0.1:8000"]
     )
 
     # Security & JWT

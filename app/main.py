@@ -1,6 +1,9 @@
+from pathlib import Path
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from app.core.config import get_settings
 from app.core.exceptions import AppException
 
@@ -77,8 +80,13 @@ app.include_router(class_session_router)
 app.include_router(subject_router)
 
 
-@app.get("/")
-def root():
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
+
+
+@app.get("/api")
+def api_root():
     return {
         "message": "AttendAI API",
         "version": settings.APP_VERSION,
@@ -86,6 +94,17 @@ def root():
     }
 
 
-@app.get("/health")
-def health():
-    return {"status": "healthy"}
+# Keep legacy "/" for dev when no frontend built; when dist exists, serve UI via StaticFiles
+_frontend_dist = Path(__file__).resolve().parents[3] / "Frontend" / "dist"
+if _frontend_dist.exists():
+    # Only mount if dist exists - serves index.html at "/" and assets; /api/* and /health remain API
+    app.mount("/", StaticFiles(directory=str(_frontend_dist), html=True), name="frontend")
+else:
+
+    @app.get("/")
+    def root():
+        return {
+            "message": "AttendAI API",
+            "version": settings.APP_VERSION,
+            "docs": "/docs"
+        }

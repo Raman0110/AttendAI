@@ -12,7 +12,7 @@ from app.modules.class_session.Dtos.ClassSessionResponseDto import ClassSessionR
 class IClassSessionService(ABC):
 
     @abstractmethod
-    def create(self, db: Session, payload: ClassSessionCreateRequestDto) -> ClassSessionResponseDto:
+    def create(self, db: Session, payload: ClassSessionCreateRequestDto, teacher_id: UUID) -> ClassSessionResponseDto:
         pass
 
     @abstractmethod

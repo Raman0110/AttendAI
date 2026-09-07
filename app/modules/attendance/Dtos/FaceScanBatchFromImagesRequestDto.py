@@ -9,3 +9,4 @@ class FaceScanBatchFromImagesRequestDto(BaseModel):
     program_id: UUID
     semester_id: UUID
     subject_id: UUID
+    suppress_already_marked: bool = False

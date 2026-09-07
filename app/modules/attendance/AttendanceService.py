@@ -23,6 +23,7 @@ from app.modules.teacher_assignment.TeacherAssignmentRepository import TeacherAs
 from app.modules.subject.SubjectRepository import SubjectRepository
 from app.modules.auth.AuthRepository import AuthRepository
 from app.modules.attendance.Dtos.AttendanceSummaryDto import AttendanceSummaryDto, AttendanceSummaryResponseDto
+from app.modules.attendance.AlreadyMarkedCache import should_suppress, mark_notified
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ class AttendanceService(IAttendanceService):
 
         return self._create_attendance(db, matched_user_id, subject_id, distance)
 
-    def scan_batch(self, db: Session, encodings: List[List[float]], program_id: UUID, semester_id: UUID, subject_id: UUID) -> FaceScanBatchResponseDto:
+    def scan_batch(self, db: Session, encodings: List[List[float]], program_id: UUID, semester_id: UUID, subject_id: UUID, suppress_already_marked: bool = False) -> FaceScanBatchResponseDto:
         all_encodings = self._face_repo.get_all_active(db)
         results: List[ScanMatchResult] = []
 
@@ -203,6 +204,14 @@ class AttendanceService(IAttendanceService):
             scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
             if existing is not None:
+                # Show once per session: suppress duplicate already_marked popups
+                if suppress_already_marked:
+                    # Never show: skip entirely
+                    continue
+                if should_suppress(program_id, semester_id, subject_id, today, user_id):
+                    logger.info(f"[scan_batch] suppressing duplicate already_marked for user={user_id} session={program_id}/{semester_id}/{subject_id}/{today}")
+                    continue
+                mark_notified(program_id, semester_id, subject_id, today, user_id)
                 results.append(
                     ScanMatchResult(
                         user_id=user_id,
@@ -266,6 +275,7 @@ class AttendanceService(IAttendanceService):
     def scan_batch_from_images(
         self, db: Session, images: List[str], program_id: UUID, semester_id: UUID, subject_id: UUID,
         teacher_id: UUID,
+        suppress_already_marked: bool = False,
     ) -> FaceScanBatchResponseDto:
         self._validate_scan_context(db, teacher_id, program_id, semester_id, subject_id)
 
@@ -311,6 +321,12 @@ class AttendanceService(IAttendanceService):
             scan_status = self._get_scan_status(db, program_id, semester_id, subject_id)
 
             if existing is not None:
+                if suppress_already_marked:
+                    continue
+                if should_suppress(program_id, semester_id, subject_id, today, user_id):
+                    logger.info(f"[scan_batch_from_images] suppressing duplicate already_marked for user={user_id} session={program_id}/{semester_id}/{subject_id}/{today}")
+                    continue
+                mark_notified(program_id, semester_id, subject_id, today, user_id)
                 results.append(
                     ScanMatchResult(
                         user_id=user_id,
