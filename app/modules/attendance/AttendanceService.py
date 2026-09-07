@@ -252,6 +252,7 @@ class AttendanceService(IAttendanceService):
                         attendance=att,
                     )
                     idx += 1
+            self._notify_late_scan_db(db, new_records, program_id, semester_id)
 
         return FaceScanBatchResponseDto(results=results)
 
@@ -371,8 +372,24 @@ class AttendanceService(IAttendanceService):
                         landmarks=landmarks,
                     )
                     idx += 1
+            self._notify_late_scan_db(db, [(r[0], r[1], r[2]) for r in new_records], program_id, semester_id)
 
         return FaceScanBatchResponseDto(results=results)
+
+    def _notify_late_scan_db(self, db: Session, new_records: List[BatchRecord], program_id: UUID, semester_id: UUID) -> None:
+        for record, _, _ in new_records:
+            status = cast(str, getattr(record, "status", ""))
+            if status in ("absent", "late"):
+                self._notify_parent(
+                    db,
+                    cast(UUID, record.user_id),
+                    cast(UUID, record.subject_id),
+                    record.date,
+                    record.time,
+                    status,
+                    program_id,
+                    semester_id,
+                )
 
     def _create_attendance(self, db: Session, user_id: UUID, subject_id: UUID, distance: float, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None) -> AttendanceResponseDto:
         now = datetime.now()
@@ -396,8 +413,16 @@ class AttendanceService(IAttendanceService):
     def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
         existing = self._repo.get_by_user_and_date_and_subject(db, payload.user_id, payload.date, payload.subject_id)
         if existing is not None:
+            user = self._auth_repo.get_by_id(db, payload.user_id)
+            subject = self._subject_repo.get_by_id(db, payload.subject_id)
+            user_label = (
+                cast(Optional[str], getattr(user, "full_name", None))
+                or (cast(Optional[str], getattr(user, "username", None)) if user is not None else None)
+                or str(payload.user_id)
+            )
+            subject_label = cast(Optional[str], getattr(subject, "name", None)) if subject is not None else str(payload.subject_id)
             raise ConflictException(
-                f"Attendance already recorded for user {payload.user_id} on {payload.date} for subject {payload.subject_id}"
+                f"Attendance already recorded for {user_label} on {payload.date} for subject {subject_label}"
             )
         status = payload.status
         logger.info(f"[create] payload: program_id={payload.program_id}, semester_id={payload.semester_id}, subject_id={payload.subject_id}, status={status}")
@@ -412,6 +437,8 @@ class AttendanceService(IAttendanceService):
         with UnitOfWork(db) as uow:
             self._repo.add(db, record)
             uow.commit()
+        if status in ("absent", "late"):
+            self._notify_parent(db, cast(UUID, record.user_id), cast(UUID, record.subject_id), record.date, record.time, status, payload.program_id, payload.semester_id)
         return AttendanceMapper.to_response(record)
 
     def update(self, db: Session, record_id: UUID, payload: AttendanceUpdateRequestDto) -> AttendanceResponseDto:
@@ -422,7 +449,71 @@ class AttendanceService(IAttendanceService):
         with UnitOfWork(db) as uow:
             self._repo.update(db, record)
             uow.commit()
+        status = cast(str, getattr(record, "status", ""))
+        if status in ("absent", "late"):
+            self._notify_parent(db, cast(UUID, record.user_id), cast(UUID, record.subject_id), record.date, record.time, status)
         return AttendanceMapper.to_response(record)
+
+    def _notify_parent(
+        self, db: Session, user_id: UUID, subject_id: UUID,
+        mark_date: date, mark_time: Optional[object],
+        status: str, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None,
+    ) -> None:
+        try:
+            user = self._auth_repo.get_by_id(db, user_id)
+            if user is None:
+                logger.info("[notify_parent] student not found, skipped")
+                return
+            parent_email = cast(Optional[str], getattr(user, "parent_email", None))
+            student_name = cast(Optional[str], user.full_name) or cast(str, user.username)
+            if not parent_email:
+                logger.info(f"[notify_parent] no parent email for {student_name}, skipped")
+                return
+
+            subject = self._subject_repo.get_by_id(db, subject_id)
+            subject_name = cast(Optional[str], subject.name) if subject is not None else "the subject"
+            time_str = mark_time.strftime("%H:%M") if mark_time is not None else "-"
+
+            pid = program_id or cast(Optional[UUID], user.program_id)
+            sid = semester_id or cast(Optional[UUID], user.semester_id)
+            program_name: Optional[str] = None
+            semester_name: Optional[str] = None
+            if pid is not None:
+                from app.modules.program.ProgramRepository import ProgramRepository
+                program = ProgramRepository().get_by_id(db, pid)
+                program_name = cast(Optional[str], program.name) if program is not None else None
+            if sid is not None:
+                from app.modules.semester.SemesterRepository import SemesterRepository
+                semester = SemesterRepository().get_by_id(db, sid)
+                semester_name = cast(Optional[str], semester.name) if semester is not None else None
+
+            context = {
+                "student_name": student_name,
+                "username": user.username,
+                "subject_name": subject_name,
+                "date": str(mark_date),
+                "time": time_str,
+                "program_name": program_name,
+                "semester_name": semester_name,
+                "institution": "AttendAI",
+            }
+
+            label = "Absence" if status == "absent" else "Late"
+            fallback_subject = f"{label} Notification - {student_name}"
+            fallback_body = (
+                "Dear Parent/Guardian,\n\n"
+                f"This is to inform you that {student_name} was marked {status} for "
+                f"{subject_name} on {mark_date} at {time_str}.\n\n"
+                "If you have any questions, please contact the institution.\n\n"
+                "Regards,\nAttendAI"
+            )
+
+            from app.modules.email_template.EmailTemplateService import EmailTemplateService
+            EmailTemplateService().send_typed(db, status, parent_email, context, fallback_subject, fallback_body)
+            logger.info(f"[notify_parent] {status} email sent to {parent_email} for {student_name}")
+        except Exception as ex:
+            logger.error(f"[notify_parent] failed to send {status} email for user {user_id}: {ex}")
+            logger.exception(ex)
 
     def delete(self, db: Session, record_id: UUID) -> None:
         record = self._repo.get_by_id(db, record_id)

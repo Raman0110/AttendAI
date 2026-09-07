@@ -12,6 +12,9 @@ class AuthMapper:
             username=entity.username,
             email=entity.email,
             full_name=entity.full_name,
+            phone_number=entity.phone_number,
+            parent_number=entity.parent_number,
+            parent_email=entity.parent_email,
             role=entity.role,
             is_active=entity.is_active,
             is_superuser=entity.is_superuser,
@@ -31,6 +34,12 @@ class AuthMapper:
             entity.full_name = dto.full_name
         if dto.is_active is not None:
             entity.is_active = dto.is_active
+        if dto.phone_number is not None:
+            entity.phone_number = dto.phone_number
+        if dto.parent_number is not None:
+            entity.parent_number = dto.parent_number
+        if dto.parent_email is not None:
+            entity.parent_email = str(dto.parent_email)
         if dto.program_id is not None:
             entity.program_id = dto.program_id
         if dto.semester_id is not None:

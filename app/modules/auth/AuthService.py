@@ -1,10 +1,11 @@
+import logging
 from typing import Optional
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
 from app.core.exceptions import NotFoundException, ConflictException, UnauthorizedException
-from app.core.security import hash_password, verify_password, create_access_token, decode_token
+from app.core.security import hash_password, verify_password, create_access_token, decode_token, generate_salt
 from app.core.unit_of_work import UnitOfWork
 from app.modules.auth.Contracts.IAuthService import IAuthService
 from app.modules.auth.Contracts.IAuthRepository import IAuthRepository
@@ -21,6 +22,8 @@ from app.modules.auth.RoleRepository import RoleRepository
 from app.modules.auth.User import User
 from app.modules.auth.Role import Role
 from app.modules.auth.UserRole import UserRole
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_ROLE_NAME = "student"
 
@@ -69,14 +72,19 @@ class AuthService(IAuthService):
 
         role = self.resolve_role(db, payload.role)
 
+        salt = generate_salt()
         user = User(
             username=payload.username,
             email=str(payload.email),
             full_name=payload.full_name,
-            password_hash=hash_password(payload.password),
+            password_hash=hash_password(payload.password, salt),
+            password_salt=salt,
             is_active=True,
             program_id=payload.program_id,
             semester_id=payload.semester_id,
+            phone_number=payload.phone_number,
+            parent_number=payload.parent_number,
+            parent_email=str(payload.parent_email) if payload.parent_email else None,
         )
 
         with UnitOfWork(db) as uow:
@@ -84,7 +92,34 @@ class AuthService(IAuthService):
             self.assign_role(db, user, role)
             uow.commit()
 
+        try:
+            self._send_welcome_email(db, user, payload.password)
+        except Exception as ex:
+            logger.error(f"[register] welcome email failed for {user.username}: {ex}")
+
         return AuthMapper.to_user_response(user)
+
+    def _send_welcome_email(self, db: Session, user: User, plain_password: str) -> None:
+        email = getattr(user, "email", None)
+        if not email:
+            return
+        context = {
+            "full_name": user.full_name or user.username,
+            "username": user.username,
+            "email": email,
+            "password": plain_password,
+            "institution": "AttendAI",
+        }
+        fallback_subject = f"Welcome to AttendAI, {user.full_name or user.username}"
+        fallback_body = (
+            "Dear {full_name},\n\n"
+            "Your account has been created on AttendAI.\n\n"
+            "Username: {username}\nEmail: {email}\nPassword: {password}\n\n"
+            "Please log in and consider changing your password.\n\n"
+            "Regards,\n{institution}"
+        )
+        from app.modules.email_template.EmailTemplateService import EmailTemplateService
+        EmailTemplateService().send_typed(db, "welcome", str(email), context, fallback_subject, fallback_body)
 
     def login(self, db: Session, payload: UserLoginRequestDto) -> TokenResponseDto:
         user = self._repo.get_by_username(db, payload.username)
@@ -111,7 +146,9 @@ class AuthService(IAuthService):
         if not verify_password(payload.current_password, user.password_hash):
             raise UnauthorizedException("Current password is incorrect")
 
-        user.password_hash = hash_password(payload.new_password)
+        salt = generate_salt()
+        user.password_hash = hash_password(payload.new_password, salt)
+        user.password_salt = salt
         with UnitOfWork(db) as uow:
             self._repo.update(db, user)
             uow.commit()

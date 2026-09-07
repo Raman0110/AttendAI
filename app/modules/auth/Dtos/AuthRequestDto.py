@@ -12,6 +12,9 @@ class UserCreateRequestDto(BaseModel):
     role: Optional[str] = Field(None, description="Role name from the roles table")
     program_id: Optional[UUID] = None
     semester_id: Optional[UUID] = None
+    phone_number: Optional[str] = Field(None, max_length=50)
+    parent_number: Optional[str] = Field(None, max_length=50)
+    parent_email: Optional[EmailStr] = None
 
 
 class UserLoginRequestDto(BaseModel):
@@ -32,3 +35,6 @@ class UserUpdateRequestDto(BaseModel):
     is_active: Optional[bool] = None
     program_id: Optional[UUID] = None
     semester_id: Optional[UUID] = None
+    phone_number: Optional[str] = Field(None, max_length=50)
+    parent_number: Optional[str] = Field(None, max_length=50)
+    parent_email: Optional[EmailStr] = None

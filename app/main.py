@@ -21,6 +21,9 @@ from app.modules.teacher_assignment.TeacherAssignmentController import router as
 from app.modules.program_semester.ProgramSemesterController import router as program_semester_router
 from app.modules.class_session.ClassSessionController import router as class_session_router
 from app.modules.subject.SubjectController import router as subject_router
+from app.modules.email_setting.EmailSettingController import router as email_setting_router
+from app.modules.email_template.EmailTemplateController import router as email_template_router
+from app.modules.notice.NoticeController import router as notice_router
 from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
 
@@ -78,6 +81,9 @@ app.include_router(teacher_assignment_router)
 app.include_router(program_semester_router)
 app.include_router(class_session_router)
 app.include_router(subject_router)
+app.include_router(email_setting_router)
+app.include_router(email_template_router)
+app.include_router(notice_router)
 
 
 @app.get("/health")

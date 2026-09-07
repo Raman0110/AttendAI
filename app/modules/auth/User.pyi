@@ -7,7 +7,11 @@ class User(BaseEntity):
     username: Any
     email: Any
     password_hash: Any
+    password_salt: Any
     full_name: Any
+    phone_number: Any
+    parent_number: Any
+    parent_email: Any
     is_active: Any
     is_superuser: Any
     semester_id: Any

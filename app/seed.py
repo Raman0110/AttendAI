@@ -3,7 +3,7 @@ import logging
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.core.security import hash_password
+from app.core.security import hash_password, generate_salt
 from app.modules.auth.Role import Role
 from app.modules.auth.User import User
 from app.modules.auth.UserRole import UserRole
@@ -11,6 +11,7 @@ from app.modules.program.Program import Program
 from app.modules.semester.Semester import Semester
 from app.modules.program_semester.ProgramSemester import ProgramSemester
 from app.modules.subject.Subject import Subject
+from app.modules.email_template.EmailTemplate import EmailTemplate
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +72,12 @@ def seed_admin(db: Session, roles: dict[str, Role]) -> None:
         logger.info(f"Admin user '{DEFAULT_ADMIN['username']}' already exists")
         return
 
+    admin_salt = generate_salt()
     admin = User(
         username=DEFAULT_ADMIN["username"],
         email=DEFAULT_ADMIN["email"],
-        password_hash=hash_password(DEFAULT_ADMIN["password"]),
+        password_hash=hash_password(DEFAULT_ADMIN["password"], admin_salt),
+        password_salt=admin_salt,
         full_name=DEFAULT_ADMIN["full_name"],
         is_active=True,
         is_superuser=True,
@@ -177,6 +180,73 @@ def seed_subjects(db: Session) -> dict[str, Subject]:
     return subjects
 
 
+def seed_email_templates(db: Session) -> None:
+    defaults = [
+        {
+            "name": "Absence Notification (default)",
+            "template_type": "absent",
+            "subject": "Absence Notification - {student_name}",
+            "body": (
+                "Dear Parent/Guardian,\n\n"
+                "This is to inform you that {student_name} was marked absent for "
+                "{subject_name} on {date} at {time}.\n\n"
+                "If you have any questions, please contact the institution.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+        {
+            "name": "Late Arrival Notification (default)",
+            "template_type": "late",
+            "subject": "Late Arrival - {student_name}",
+            "body": (
+                "Dear Parent/Guardian,\n\n"
+                "This is to inform you that {student_name} arrived late for "
+                "{subject_name} on {date} at {time}.\n\n"
+                "If you have any questions, please contact the institution.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+        {
+            "name": "Account Welcome (default)",
+            "template_type": "welcome",
+            "subject": "Welcome to {institution}, {full_name}",
+            "body": (
+                "Dear {full_name},\n\n"
+                "Your account has been created on {institution}.\n\n"
+                "Username: {username}\nEmail: {email}\nPassword: {password}\n\n"
+                "Please log in and consider changing your password.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+        {
+            "name": "General Notice (default)",
+            "template_type": "notice",
+            "subject": "Notice from {institution}",
+            "body": (
+                "Dear {full_name},\n\n"
+                "This is a notice from {institution}.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+    ]
+    for tpl in defaults:
+        existing = db.query(EmailTemplate).filter(
+            EmailTemplate.template_type == tpl["template_type"],
+            EmailTemplate.is_deleted == False,
+        ).first()
+        if existing:
+            logger.info(f"Email template type '{tpl['template_type']}' already exists")
+            continue
+        db.add(EmailTemplate(
+            name=tpl["name"],
+            template_type=tpl["template_type"],
+            subject=tpl["subject"],
+            body=tpl["body"],
+            is_active=True,
+        ))
+        logger.info(f"Created default email template type '{tpl['template_type']}'")
+
+
 def seed():
     db = SessionLocal()
     try:
@@ -186,6 +256,7 @@ def seed():
         semesters = seed_semesters(db)
         seed_program_semesters(db, programs, semesters)
         seed_subjects(db)
+        seed_email_templates(db)
         db.commit()
         logger.info("Seed completed successfully")
     except Exception as e:

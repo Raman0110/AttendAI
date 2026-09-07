@@ -59,3 +59,23 @@ class AuthRepository(BaseRepository[User], IAuthRepository):
             )
             .all()
         )
+
+    def get_by_program(self, db: Session, program_id: UUID) -> List[User]:
+        return (
+            db.query(User)
+            .filter(
+                User.program_id == program_id,
+                User.is_deleted == False,
+            )
+            .all()
+        )
+
+    def get_users_by_ids(self, db: Session, ids: List[UUID]) -> List[User]:
+        return (
+            db.query(User)
+            .filter(
+                User.id.in_(ids),
+                User.is_deleted == False,
+            )
+            .all()
+        )

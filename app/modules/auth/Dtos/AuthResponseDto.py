@@ -16,6 +16,9 @@ class UserResponseDto(BaseModel):
     username: str
     email: str
     full_name: Optional[str] = None
+    phone_number: Optional[str] = None
+    parent_number: Optional[str] = None
+    parent_email: Optional[str] = None
     role: Optional[str] = None
     is_active: bool
     is_superuser: bool
