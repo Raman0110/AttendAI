@@ -2,6 +2,8 @@ from typing import Any
 
 from app.core.base_entity import BaseEntity
 
+DEFAULT_EMAIL_SETTING_ID: str
+
 
 class EmailSetting(BaseEntity):
     __tablename__ = "email_settings"

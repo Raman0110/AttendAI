@@ -1,6 +1,6 @@
 import logging
 import re
-from typing import List, Optional, Tuple, cast
+from typing import List, Optional, Protocol, Tuple, cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -13,6 +13,7 @@ from app.modules.email_template.Contracts.IEmailTemplateService import IEmailTem
 from app.modules.email_template.Dtos.EmailTemplateRequestDto import (
     EmailTemplateCreateRequestDto,
     EmailTemplateUpdateRequestDto,
+    RecipientScopeDto,
     SendEmailRequestDto,
     SendNoticeRequestDto,
 )
@@ -31,6 +32,10 @@ logger = logging.getLogger(__name__)
 _TOKEN_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 
 
+class RecipientPayload(Protocol):
+    recipients: RecipientScopeDto
+
+
 def render_template(template: str, context: dict) -> str:
     def _sub(match: re.Match) -> str:
         key = match.group(1)
@@ -47,7 +52,7 @@ class EmailTemplateService(IEmailTemplateService):
         self._auth_repo = AuthRepository()
 
     def get_all(self, db: Session, template_type: Optional[str] = None) -> List[EmailTemplateResponseDto]:
-        templates = self._repo.get_all(db, template_type)
+        templates = self._repo.get_all(db, template_type=template_type)
         return [EmailTemplateMapper.to_response(t) for t in templates]
 
     def get_by_id(self, db: Session, template_id: UUID) -> EmailTemplateResponseDto:
@@ -150,7 +155,7 @@ class EmailTemplateService(IEmailTemplateService):
 
         return result
 
-    def _resolve_recipients(self, db: Session, payload: SendEmailRequestDto) -> Tuple[List[User], List[str]]:
+    def _resolve_recipients(self, db: Session, payload: RecipientPayload) -> Tuple[List[User], List[str]]:
         scope = payload.recipients.scope
         if scope == "custom":
             ids = payload.recipients.user_ids or []

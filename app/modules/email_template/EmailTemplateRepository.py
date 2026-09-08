@@ -16,11 +16,17 @@ class EmailTemplateRepository(BaseRepository[EmailTemplate], IEmailTemplateRepos
     def get_by_id(self, db: Session, id: UUID) -> Optional[EmailTemplate]:
         return cast(Optional[EmailTemplate], super().get_by_id(db, id))
 
-    def get_all(self, db: Session, template_type: Optional[str] = None) -> List[EmailTemplate]:
+    def get_all(
+        self,
+        db: Session,
+        skip: int = 0,
+        limit: int = 100,
+        template_type: Optional[str] = None,
+    ) -> List[EmailTemplate]:
         query = db.query(EmailTemplate).filter(EmailTemplate.is_deleted == False)
         if template_type:
             query = query.filter(EmailTemplate.template_type == template_type)
-        return query.order_by(EmailTemplate.created_at.asc()).all()
+        return query.order_by(EmailTemplate.created_at.asc()).offset(skip).limit(limit).all()
 
     def get_active_by_type(self, db: Session, template_type: str) -> Optional[EmailTemplate]:
         return (

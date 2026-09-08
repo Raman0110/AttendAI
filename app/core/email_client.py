@@ -86,8 +86,9 @@ def _friendly_smtp_message(ex: Exception) -> str:
 
     if detail:
         return f"{prefix}: {detail}"
-    if isinstance(ex, smtplib.SMTPException) and getattr(ex, "smtp_code", None):
-        return f"{prefix}: received SMTP error code {ex.smtp_code}"
+    smtp_code = getattr(ex, "smtp_code", None)
+    if isinstance(ex, smtplib.SMTPException) and smtp_code:
+        return f"{prefix}: received SMTP error code {smtp_code}"
     extra = str(ex).strip()
     return f"{prefix}: {extra}" if extra else prefix
 

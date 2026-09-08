@@ -14,7 +14,13 @@ class IEmailTemplateRepository(ABC):
         pass
 
     @abstractmethod
-    def get_all(self, db: Session, template_type: Optional[str] = None) -> List[EmailTemplate]:
+    def get_all(
+        self,
+        db: Session,
+        skip: int = 0,
+        limit: int = 100,
+        template_type: Optional[str] = None,
+    ) -> List[EmailTemplate]:
         pass
 
     @abstractmethod

@@ -427,7 +427,7 @@ class DashboardService(IDashboardService):
                 q = q.order_by(AttendanceRecord.created_at.desc()).limit(5)
                 for r in q.all():
                     resp = AttendanceMapper.to_response(r)
-                recent_attendance.append({"id": str(resp.id), "user_name": resp.user_name or str(resp.user_id)[:8], "status": resp.status, "timestamp": f"{resp.date}T{resp.time}"})
+                    recent_attendance.append({"id": str(resp.id), "user_name": resp.user_name or str(resp.user_id)[:8], "status": resp.status, "timestamp": f"{resp.date}T{resp.time}"})
         except Exception:
             recent_attendance = []
         attendance_by_day = self._get_attendance_by_day(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id)

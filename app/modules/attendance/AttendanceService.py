@@ -1,7 +1,7 @@
 import logging
 from typing import List, Optional, Tuple, cast
 from uuid import UUID
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 import numpy as np
 from sqlalchemy.orm import Session
@@ -412,7 +412,9 @@ class AttendanceService(IAttendanceService):
 
     def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
         existing = self._repo.get_by_user_and_date_and_subject(db, payload.user_id, payload.date, payload.subject_id)
+
         if existing is not None:
+
             user = self._auth_repo.get_by_id(db, payload.user_id)
             subject = self._subject_repo.get_by_id(db, payload.subject_id)
             user_label = (
@@ -424,8 +426,10 @@ class AttendanceService(IAttendanceService):
             raise ConflictException(
                 f"Attendance already recorded for {user_label} on {payload.date} for subject {subject_label}"
             )
+        
         status = payload.status
         logger.info(f"[create] payload: program_id={payload.program_id}, semester_id={payload.semester_id}, subject_id={payload.subject_id}, status={status}")
+
         if status != "absent" and payload.program_id is not None and payload.semester_id is not None:
             scan_status = self._get_scan_status(db, payload.program_id, payload.semester_id, payload.subject_id)
             logger.info(f"[create] scan_status={scan_status}, elapsed check with program={payload.program_id}, semester={payload.semester_id}")
@@ -437,6 +441,7 @@ class AttendanceService(IAttendanceService):
         with UnitOfWork(db) as uow:
             self._repo.add(db, record)
             uow.commit()
+            
         if status in ("absent", "late"):
             self._notify_parent(db, cast(UUID, record.user_id), cast(UUID, record.subject_id), record.date, record.time, status, payload.program_id, payload.semester_id)
         return AttendanceMapper.to_response(record)
@@ -456,7 +461,7 @@ class AttendanceService(IAttendanceService):
 
     def _notify_parent(
         self, db: Session, user_id: UUID, subject_id: UUID,
-        mark_date: date, mark_time: Optional[object],
+        mark_date: date, mark_time: Optional[time],
         status: str, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None,
     ) -> None:
         try:
