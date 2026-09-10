@@ -1,8 +1,8 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Query
 from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
@@ -98,13 +98,18 @@ def change_password(
 
 @router.get("/users", response_model=ApiResponse[List[UserResponseDto]])
 def get_all_users(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=100),
+    search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        users = service._repo.get_all(db, skip=skip, limit=limit)
+        users = service._repo.get_all(db, skip=skip, limit=limit, search=search) if search else service._repo.get_all(db, skip=skip, limit=limit)
+        # For search, repository already filtered; pagination via skip/limit already applied if search, else paginate after
+        if search:
+            # repo already handled search with pagination, but to support frontend total we return filtered
+            pass
         return ResponseHandler.success(
             data=[AuthMapper.to_user_response(u) for u in users],
             message="Users retrieved successfully",
@@ -188,11 +193,12 @@ def delete_user(
 
 @router.get("/roles", response_model=ApiResponse[List[RoleResponseDto]])
 def get_all_roles(
+    search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        roles = role_service.get_all(db)
+        roles = role_service.get_all(db, search=search)
         return ResponseHandler.success(data=roles, message="Roles retrieved successfully")
     except Exception as ex:
         logger.error(f"[get_all_roles] Error: {ex}")

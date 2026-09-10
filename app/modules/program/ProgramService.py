@@ -18,8 +18,8 @@ class ProgramService(IProgramService):
     def __init__(self):
         self._repo: IProgramRepository = ProgramRepository()
 
-    def get_all(self, db: Session) -> List[ProgramResponseDto]:
-        programs = self._repo.get_all(db)
+    def get_all(self, db: Session, search: str | None = None, skip: int = 0, limit: int = 100) -> List[ProgramResponseDto]:
+        programs = self._repo.get_all(db, skip=skip, limit=limit, search=search) if search else self._repo.get_all(db, skip=skip, limit=limit)
         return [ProgramMapper.to_response(p) for p in programs]
 
     def get_active(self, db: Session) -> List[ProgramResponseDto]:

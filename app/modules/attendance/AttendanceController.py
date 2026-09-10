@@ -45,6 +45,25 @@ def get_summary(
         return ResponseHandler.bad_request(message=str(ex))
 
 
+@router.get("/my", response_model=ApiResponse[List[AttendanceResponseDto]])
+def get_my_attendance(
+    start_date: Optional[date] = Query(None),
+    end_date: Optional[date] = Query(None),
+    subject_id: Optional[UUID] = Query(None),
+    status: Optional[str] = Query(None, regex="^(present|late|absent)$"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["student"])),
+):
+    try:
+        records = service.get_by_user_with_filters(db, current_user.id, start_date, end_date, subject_id, status, skip, limit)
+        return ResponseHandler.success(data=records, message="My attendance retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[get_my_attendance] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
 @router.get("/user/{user_id}", response_model=ApiResponse[List[AttendanceResponseDto]])
 def get_by_user(
     user_id: UUID,
@@ -52,6 +71,9 @@ def get_by_user(
     current_user: User = Depends(get_current_active_user),
 ):
     try:
+        # Student can only view own
+        if current_user.role == "student" and str(current_user.id) != str(user_id):
+            return ResponseHandler.bad_request(message="Students can only view own attendance")
         records = service.get_by_user(db, user_id)
         return ResponseHandler.success(data=records, message="Attendance records retrieved successfully")
     except Exception as ex:

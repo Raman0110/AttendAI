@@ -47,3 +47,7 @@ class IAttendanceService(ABC):
     @abstractmethod
     def delete(self, db: Session, record_id: UUID) -> None:
         pass
+
+    @abstractmethod
+    def get_by_user_with_filters(self, db: Session, user_id: UUID, start_date: Optional[date] = None, end_date: Optional[date] = None, subject_id: Optional[UUID] = None, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[AttendanceResponseDto]:
+        pass

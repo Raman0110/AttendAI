@@ -24,6 +24,18 @@ class AttendanceRepository(BaseRepository[AttendanceRecord], IAttendanceReposito
             .all()
         )
 
+    def get_by_user_with_filters(self, db: Session, user_id: UUID, start_date: Optional[date] = None, end_date: Optional[date] = None, subject_id: Optional[UUID] = None, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[AttendanceRecord]:
+        q = db.query(AttendanceRecord).options(joinedload(AttendanceRecord.user), joinedload(AttendanceRecord.subject)).filter(AttendanceRecord.user_id == user_id, AttendanceRecord.is_deleted == False)
+        if start_date:
+            q = q.filter(AttendanceRecord.date >= start_date)
+        if end_date:
+            q = q.filter(AttendanceRecord.date <= end_date)
+        if subject_id:
+            q = q.filter(AttendanceRecord.subject_id == subject_id)
+        if status:
+            q = q.filter(AttendanceRecord.status == status)
+        return q.order_by(AttendanceRecord.date.desc(), AttendanceRecord.time.desc()).offset(skip).limit(limit).all()
+
     def get_by_user_and_date(self, db: Session, user_id: UUID, date: date) -> Optional[AttendanceRecord]:
         return (
             db.query(AttendanceRecord)

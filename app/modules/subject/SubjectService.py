@@ -24,8 +24,8 @@ class SubjectService(ISubjectService):
             raise NotFoundException(f"Subject with id {id} not found")
         return SubjectMapper.to_response(entity)
 
-    def get_all(self, db: Session, skip: int = 0, limit: int = 100) -> List[SubjectResponseDto]:
-        entities = self._repo.get_all(db, skip=skip, limit=limit)
+    def get_all(self, db: Session, skip: int = 0, limit: int = 100, search: str | None = None) -> List[SubjectResponseDto]:
+        entities = self._repo.get_all(db, skip=skip, limit=limit, search=search) if search else self._repo.get_all(db, skip=skip, limit=limit)
         return [SubjectMapper.to_response(e) for e in entities]
 
     def create(self, db: Session, payload: SubjectCreateRequestDto) -> SubjectResponseDto:

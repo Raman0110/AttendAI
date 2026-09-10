@@ -134,6 +134,10 @@ class AttendanceService(IAttendanceService):
         records = self._repo.get_by_user(db, user_id)
         return [AttendanceMapper.to_response(r) for r in records]
 
+    def get_by_user_with_filters(self, db: Session, user_id: UUID, start_date: Optional[date] = None, end_date: Optional[date] = None, subject_id: Optional[UUID] = None, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[AttendanceResponseDto]:
+        records = self._repo.get_by_user_with_filters(db, user_id, start_date, end_date, subject_id, status, skip, limit)
+        return [AttendanceMapper.to_response(r) for r in records]
+
     def get_by_id(self, db: Session, record_id: UUID) -> AttendanceResponseDto:
         record = self._repo.get_by_id(db, record_id)
         if record is None:
@@ -438,6 +442,24 @@ class AttendanceService(IAttendanceService):
         logger.info(f"[create] final status={status}")
         record = AttendanceMapper.to_entity(payload)
         setattr(record, "status", status)
+        # Check if approved leave exists for this date/subject -> mark excused (exclude from at-risk)
+        is_excused = False
+        if status == "absent":
+            try:
+                from app.modules.leave.LeaveRequest import LeaveRequest
+                excused = db.query(LeaveRequest).filter(
+                    LeaveRequest.student_id == payload.user_id,
+                    LeaveRequest.subject_id == payload.subject_id,
+                    LeaveRequest.start_date <= payload.date,
+                    LeaveRequest.end_date >= payload.date,
+                    LeaveRequest.status == "approved",
+                    LeaveRequest.is_deleted == False
+                ).first()
+                if excused:
+                    is_excused = True
+            except Exception:
+                pass
+        setattr(record, "is_excused", is_excused)
         with UnitOfWork(db) as uow:
             self._repo.add(db, record)
             uow.commit()

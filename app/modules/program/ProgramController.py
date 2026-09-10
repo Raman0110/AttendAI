@@ -2,7 +2,8 @@ import logging
 from typing import List
 from uuid import UUID
 
-from fastapi import Depends
+from fastapi import Depends, Query
+from typing import Optional
 from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
@@ -23,13 +24,14 @@ service = ProgramService()
 
 @router.get("", response_model=ApiResponse[List[ProgramResponseDto]])
 def get_all(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(10, ge=1, le=100),
+    search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        programs = service.get_all(db)
+        programs = service.get_all(db, search=search, skip=skip, limit=limit)
         return ResponseHandler.success(data=programs, message="Programs retrieved successfully")
     except Exception as ex:
         logger.error(f"[get_all] Error: {ex}")

@@ -23,7 +23,15 @@ class SubjectRepository(BaseRepository[Subject], ISubjectRepository):
     def get_by_id(self, db: Session, id: UUID) -> Optional[Subject]:
         return super().get_by_id(db, id)
 
-    def get_all(self, db: Session, skip: int = 0, limit: int = 100):
+    def get_all(self, db: Session, skip: int = 0, limit: int = 100, search: Optional[str] = None):
+        if search:
+            return (
+                db.query(Subject)
+                .filter(Subject.is_deleted == False, (Subject.name.ilike(f"%{search}%") | Subject.code.ilike(f"%{search}%")))
+                .offset(skip)
+                .limit(limit)
+                .all()
+            )
         return super().get_all(db, skip=skip, limit=limit)
 
     def add(self, db: Session, entity: Subject) -> Subject:

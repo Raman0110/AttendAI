@@ -318,29 +318,58 @@ class DashboardService(IDashboardService):
                 if semester_id:
                     rec_q = rec_q.filter(User.semester_id == semester_id)
         from collections import defaultdict
-        record_map: Dict[UUID, Dict[str, int]] = defaultdict(lambda: {"present": 0, "late": 0, "absent": 0})
-        for uid, status in rec_q.all():
+        # Need is_excused to handle excused=exclude benefit
+        rec_q_excused = db.query(AttendanceRecord.user_id, AttendanceRecord.status, AttendanceRecord.is_excused).filter(AttendanceRecord.date >= s, AttendanceRecord.date <= e, AttendanceRecord.is_deleted == False)
+        if teacher_id:
+            triples = self._teacher_session_filter(teacher_id, program_id, semester_id, subject_id, db)
+            if triples is False:
+                record_map: Dict[UUID, Dict[str, int]] = defaultdict(lambda: {"present": 0, "late": 0, "absent": 0, "excused": 0})
+                result = []
+                for stu in students:
+                    result.append({"user_id": str(stu.id), "user_name": stu.full_name or stu.username, "total_days": total_days, "present": 0, "late": 0, "absent": total_days, "percentage": 0.0})
+                result.sort(key=lambda x: x["percentage"])
+                return result[:limit] if limit else result
+            if triples is not None:
+                rec_q_excused = rec_q_excused.join(User, User.id == AttendanceRecord.user_id)
+                rec_q_excused = rec_q_excused.filter(or_(*[and_(User.program_id == p, User.semester_id == s, AttendanceRecord.subject_id == subj) for p, s, subj in triples]))
+            else:
+                if subject_id:
+                    rec_q_excused = rec_q_excused.filter(AttendanceRecord.subject_id == subject_id)
+        else:
+            if subject_id:
+                rec_q_excused = rec_q_excused.filter(AttendanceRecord.subject_id == subject_id)
+            if program_id or semester_id:
+                rec_q_excused = rec_q_excused.join(User, User.id == AttendanceRecord.user_id)
+                if program_id:
+                    rec_q_excused = rec_q_excused.filter(User.program_id == program_id)
+                if semester_id:
+                    rec_q_excused = rec_q_excused.filter(User.semester_id == semester_id)
+        record_map: Dict[UUID, Dict[str, int]] = defaultdict(lambda: {"present": 0, "late": 0, "absent": 0, "excused": 0})
+        for uid, status, is_exc in rec_q_excused.all():
             st = (status or "").lower()
-            if st in ("present", "late", "absent"):
+            if is_exc:
+                record_map[uid]["excused"] += 1
+            elif st in ("present", "late", "absent"):
                 record_map[uid][st] += 1
 
         result = []
         for stu in students:
             uid = stu.id
-            counts = record_map.get(uid, {"present": 0, "late": 0, "absent": 0})
+            counts = record_map.get(uid, {"present": 0, "late": 0, "absent": 0, "excused": 0})
             present = counts["present"]
             late = counts["late"]
-            # Derive absent from total_days (Option A: always use sessions)
+            excused = counts["excused"]
+            # excused = exclude from denominator (not present, but benefit)
             if total_days > 0:
-                absent = max(0, total_days - present - late)
-                total = total_days
-                pct = round(((present + late) / total_days * 100), 1)
+                effective_total = max(0, total_days - excused)
+                absent = max(0, effective_total - present - late)
+                total = effective_total if effective_total > 0 else total_days
+                pct = round(((present + late) / effective_total * 100) if effective_total else 0, 1) if effective_total else 0
             else:
-                # No sessions in range, fallback to records total
                 absent = counts["absent"]
-                total = present + late + absent
+                total = present + late + absent + excused
                 pct = round(((present + late) / total * 100) if total else 0, 1) if total else 0
-            result.append({"user_id": str(uid), "user_name": stu.full_name or stu.username, "total_days": total, "present": present, "late": late, "absent": absent, "percentage": pct})
+            result.append({"user_id": str(uid), "user_name": stu.full_name or stu.username, "total_days": total, "present": present, "late": late, "absent": absent, "excused": excused, "percentage": pct})
         # Sort by percentage ascending (lowest first) for at-risk, then limit
         result.sort(key=lambda x: x["percentage"])
         if limit:

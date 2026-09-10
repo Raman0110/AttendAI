@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Date, Time, Float, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, String, Date, Time, Float, ForeignKey, UniqueConstraint, Boolean
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -31,6 +31,7 @@ class AttendanceRecord(BaseEntity):
     time = Column(Time, nullable=False)
     status = Column(String(20), nullable=False, default="present")
     confidence = Column(Float, nullable=True)
+    is_excused = Column(Boolean, nullable=False, default=False, server_default="false")
 
     user = relationship("User")
     subject = relationship("Subject")

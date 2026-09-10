@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import Depends, Query
@@ -24,12 +24,13 @@ service = SubjectService()
 @router.get("", response_model=ApiResponse[List[SubjectResponseDto]])
 def get_all(
     skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=1000),
+    limit: int = Query(10, ge=1, le=100),
+    search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        subjects = service.get_all(db, skip=skip, limit=limit)
+        subjects = service.get_all(db, skip=skip, limit=limit, search=search)
         return ResponseHandler.success(data=subjects, message="Subjects retrieved successfully")
     except Exception as ex:
         logger.error(f"[get_all_subjects] Error: {ex}")

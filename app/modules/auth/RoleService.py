@@ -18,8 +18,8 @@ class RoleService(IRoleService):
     def __init__(self):
         self._repo: IRoleRepository = RoleRepository()
 
-    def get_all(self, db: Session) -> List[RoleResponseDto]:
-        roles = self._repo.get_all(db)
+    def get_all(self, db: Session, search: str | None = None) -> List[RoleResponseDto]:
+        roles = self._repo.get_all(db, search=search) if search else self._repo.get_all(db)
         return [RoleMapper.to_response(r) for r in roles]
 
     def get_by_id(self, db: Session, role_id: UUID) -> RoleResponseDto:

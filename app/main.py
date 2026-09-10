@@ -24,6 +24,7 @@ from app.modules.subject.SubjectController import router as subject_router
 from app.modules.email_setting.EmailSettingController import router as email_setting_router
 from app.modules.email_template.EmailTemplateController import router as email_template_router
 from app.modules.notice.NoticeController import router as notice_router
+from app.modules.leave.LeaveController import router as leave_router
 from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
 
@@ -84,6 +85,7 @@ app.include_router(subject_router)
 app.include_router(email_setting_router)
 app.include_router(email_template_router)
 app.include_router(notice_router)
+app.include_router(leave_router)
 
 
 @app.get("/health")

@@ -30,7 +30,15 @@ class ProgramRepository(BaseRepository[Program], IProgramRepository):
     def get_by_id(self, db: Session, id: UUID) -> Optional[Program]:
         return super().get_by_id(db, id)
 
-    def get_all(self, db: Session, skip: int = 0, limit: int = 100) -> List[Program]:
+    def get_all(self, db: Session, skip: int = 0, limit: int = 100, search: Optional[str] = None) -> List[Program]:
+        if search:
+            return (
+                db.query(Program)
+                .filter(Program.is_deleted == False, (Program.name.ilike(f"%{search}%") | Program.code.ilike(f"%{search}%")))
+                .offset(skip)
+                .limit(limit)
+                .all()
+            )
         return super().get_all(db, skip=skip, limit=limit)
 
     def add(self, db: Session, entity: Program) -> Program:
