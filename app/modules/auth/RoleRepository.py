@@ -34,6 +34,13 @@ class RoleRepository(BaseRepository[Role], IRoleRepository):
             )
         return super().get_all(db, skip=skip, limit=limit)
 
+    def count(self, db: Session, search: Optional[str] = None) -> int:
+        from sqlalchemy import func
+        q = db.query(func.count(Role.id)).filter(Role.is_deleted == False)
+        if search:
+            q = q.filter(Role.name.ilike(f"%{search}%"))
+        return q.scalar() or 0
+
     def add(self, db: Session, entity: Role) -> Role:
         return super().add(db, entity)
 

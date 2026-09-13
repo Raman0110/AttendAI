@@ -33,3 +33,16 @@ class LeaveRepository(BaseRepository[LeaveRequest]):
             LeaveRequest.status == "approved",
             LeaveRequest.is_deleted == False
         ).first()
+
+    def get_history_for_teacher(self, db: Session, teacher_id: UUID, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[LeaveRequest]:
+        from sqlalchemy import or_, and_
+        from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
+        assignments = db.query(TeacherAssignment).filter(TeacherAssignment.teacher_id == teacher_id, TeacherAssignment.is_deleted == False).all()
+        if not assignments:
+            return []
+        triples = set((a.program_id, a.semester_id, a.subject_id) for a in assignments)
+        q = db.query(LeaveRequest).options(joinedload(LeaveRequest.subject)).filter(LeaveRequest.is_deleted == False)
+        if status:
+            q = q.filter(LeaveRequest.status == status)
+        q = q.filter(or_(*[and_(LeaveRequest.program_id == p, LeaveRequest.semester_id == s, LeaveRequest.subject_id == subj) for p, s, subj in triples]))
+        return q.order_by(LeaveRequest.updated_at.desc()).offset(skip).limit(limit).all()

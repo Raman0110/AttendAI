@@ -1,5 +1,5 @@
 from datetime import date
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_
@@ -51,6 +51,10 @@ class LeaveService:
             return []
         triples = set((a.program_id, a.semester_id, a.subject_id) for a in assignments)
         leaves = self._repo.get_pending_for_teacher_filtered(db, teacher_id, list(triples))
+        return [self._to_response(db, l) for l in leaves]
+
+    def get_history_for_teacher(self, db: Session, teacher_id: UUID, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[LeaveResponseDto]:
+        leaves = self._repo.get_history_for_teacher(db, teacher_id, status, skip, limit)
         return [self._to_response(db, l) for l in leaves]
 
     def review(self, db: Session, leave_id: UUID, teacher_id: UUID, payload: LeaveReviewRequestDto) -> LeaveResponseDto:

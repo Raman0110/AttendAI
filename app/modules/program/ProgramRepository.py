@@ -41,6 +41,13 @@ class ProgramRepository(BaseRepository[Program], IProgramRepository):
             )
         return super().get_all(db, skip=skip, limit=limit)
 
+    def count(self, db: Session, search: Optional[str] = None) -> int:
+        from sqlalchemy import func
+        q = db.query(func.count(Program.id)).filter(Program.is_deleted == False)
+        if search:
+            q = q.filter((Program.name.ilike(f"%{search}%") | Program.code.ilike(f"%{search}%")))
+        return q.scalar() or 0
+
     def add(self, db: Session, entity: Program) -> Program:
         return super().add(db, entity)
 

@@ -1,5 +1,5 @@
 import logging
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from fastapi import Depends
 from app.shared.api_router import ApiRouter
@@ -51,6 +51,21 @@ def get_pending(
         return ResponseHandler.success(data=data, message="Pending leaves")
     except Exception as ex:
         logger.error(f"[get_pending] {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+@router.get("/history", response_model=ApiResponse[List[LeaveResponseDto]])
+def get_history(
+    status: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["teacher"])),
+):
+    try:
+        data = service.get_history_for_teacher(db, current_user.id, status, skip, limit)
+        return ResponseHandler.success(data=data, message="Leave history")
+    except Exception as ex:
+        logger.error(f"[get_history] {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 @router.put("/{leave_id}/review", response_model=ApiResponse[LeaveResponseDto])

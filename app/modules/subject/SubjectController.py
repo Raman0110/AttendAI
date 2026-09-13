@@ -37,6 +37,20 @@ def get_all(
         return ResponseHandler.bad_request(message=str(ex))
 
 
+@router.get("/count", response_model=ApiResponse[int])
+def count_subjects(
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    try:
+        total = service._repo.count(db, search=search)
+        return ResponseHandler.success(data=total, message="Subjects count retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[count_subjects] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
 @router.get("/{subject_id}", response_model=ApiResponse[SubjectResponseDto])
 def get_by_id(
     subject_id: UUID,

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.unit_of_work import UnitOfWork
-from app.core.dependencies import get_current_user as get_current_user_dep, get_current_active_user
+from app.core.dependencies import get_current_user as get_current_user_dep, get_current_active_user, require_role
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -66,7 +66,7 @@ def get_current_user(current_user: User = Depends(get_current_user_dep)):
 @router.put("/me", response_model=ApiResponse[UserResponseDto])
 def update_current_user(
     payload: UserUpdateRequestDto,
-    current_user: User = Depends(get_current_user_dep),
+    current_user: User = Depends(require_role(["admin"])),
     db: Session = Depends(get_db),
 ):
     try:
@@ -116,6 +116,20 @@ def get_all_users(
         )
     except Exception as ex:
         logger.error(f"[get_all_users] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.get("/users/count", response_model=ApiResponse[int])
+def count_users(
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    try:
+        total = service._repo.count(db, search=search)
+        return ResponseHandler.success(data=total, message="Users count retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[count_users] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 
@@ -202,6 +216,20 @@ def get_all_roles(
         return ResponseHandler.success(data=roles, message="Roles retrieved successfully")
     except Exception as ex:
         logger.error(f"[get_all_roles] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.get("/roles/count", response_model=ApiResponse[int])
+def count_roles(
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    try:
+        total = role_service._repo.count(db, search=search)
+        return ResponseHandler.success(data=total, message="Roles count retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[count_roles] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 

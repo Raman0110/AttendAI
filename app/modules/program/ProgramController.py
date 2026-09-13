@@ -38,6 +38,20 @@ def get_all(
         return ResponseHandler.bad_request(message=str(ex))
 
 
+@router.get("/count", response_model=ApiResponse[int])
+def count_programs(
+    search: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    try:
+        total = service._repo.count(db, search=search)
+        return ResponseHandler.success(data=total, message="Programs count retrieved successfully")
+    except Exception as ex:
+        logger.error(f"[count_programs] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
 @router.get("/active", response_model=ApiResponse[List[ProgramResponseDto]])
 def get_active(
     db: Session = Depends(get_db),

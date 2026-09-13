@@ -34,6 +34,13 @@ class SubjectRepository(BaseRepository[Subject], ISubjectRepository):
             )
         return super().get_all(db, skip=skip, limit=limit)
 
+    def count(self, db: Session, search: Optional[str] = None) -> int:
+        from sqlalchemy import func
+        q = db.query(func.count(Subject.id)).filter(Subject.is_deleted == False)
+        if search:
+            q = q.filter((Subject.name.ilike(f"%{search}%") | Subject.code.ilike(f"%{search}%")))
+        return q.scalar() or 0
+
     def add(self, db: Session, entity: Subject) -> Subject:
         return super().add(db, entity)
 

@@ -48,6 +48,13 @@ class AuthRepository(BaseRepository[User], IAuthRepository):
             )
         return super().get_all(db, skip=skip, limit=limit)
 
+    def count(self, db: Session, search: Optional[str] = None) -> int:
+        from sqlalchemy import func
+        q = db.query(func.count(User.id)).filter(User.is_deleted == False)
+        if search:
+            q = q.filter((User.username.ilike(f"%{search}%") | User.email.ilike(f"%{search}%") | User.full_name.ilike(f"%{search}%")))
+        return q.scalar() or 0
+
     def add(self, db: Session, entity: User) -> User:
         return super().add(db, entity)
 
