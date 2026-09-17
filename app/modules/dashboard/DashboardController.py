@@ -180,27 +180,40 @@ def predict_ml(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.get("/export", response_model=ApiResponse)
+@router.get("/export", response_model=None)
 def export_dashboard(
     program_id: Optional[UUID] = Query(None),
     semester_id: Optional[UUID] = Query(None),
     subject_id: Optional[UUID] = Query(None),
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
-    format: str = Query("csv", regex="^(csv|json)$"),
+    format: str = Query("csv", regex="^(csv|json|xlsx|pdf)$"),
+    limit: int = Query(100, ge=1, le=500),
+    include_charts: bool = Query(True),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
 ):
     try:
         teacher_id = current_user.id if current_user.role == "teacher" else None
+        if format in ("xlsx", "pdf"):
+            from fastapi.responses import StreamingResponse
+            import io
+            if format == "xlsx":
+                data = service.export_xlsx(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id, limit, include_charts)
+                headers = {"Content-Disposition": f"attachment; filename=AttendAI_Dashboard_{date.today().isoformat()}.xlsx"}
+                return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers=headers)
+            else:
+                data = service.export_pdf(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id, limit, include_charts)
+                headers = {"Content-Disposition": f"attachment; filename=AttendAI_Dashboard_{date.today().isoformat()}.pdf"}
+                return StreamingResponse(io.BytesIO(data), media_type="application/pdf", headers=headers)
+        # legacy csv/json (kept for compatibility)
         trends = service.get_trends(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id)
         subjects = service.get_subject_breakdown(db, program_id, semester_id, start_date, end_date, teacher_id)
-        ranking = service.get_student_ranking(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id, limit=100)
+        ranking = service.get_student_ranking(db, program_id, semester_id, subject_id, start_date, end_date, teacher_id, limit=limit)
         payload = {"trends": trends, "subjects": subjects, "ranking": ranking}
         if format == "csv":
-            # Simple CSV for ranking
-            header = "user_id,user_name,total_days,present,late,absent,percentage\n"
-            rows = "\n".join([f"{r['user_id']},{r['user_name']},{r['total_days']},{r['present']},{r['late']},{r['absent']},{r['percentage']}" for r in ranking])
+            header = "user_id,user_name,total_days,present,late,absent,excused,percentage\n"
+            rows = "\n".join([f"{r['user_id']},{r['user_name']},{r['total_days']},{r['present']},{r['late']},{r['absent']},{r.get('excused',0)},{r['percentage']}" for r in ranking])
             csv = header + rows
             return ResponseHandler.success(data={"csv": csv, "json": payload}, message="Dashboard export (csv in data.csv)")
         return ResponseHandler.success(data=payload, message="Dashboard export retrieved successfully")

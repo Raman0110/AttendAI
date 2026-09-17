@@ -581,3 +581,373 @@ class DashboardService(IDashboardService):
         # Sort by risk_score desc
         result.sort(key=lambda x: x["risk_score"], reverse=True)
         return result
+
+    def _get_filter_labels(self, db: Session, program_id: Optional[UUID], semester_id: Optional[UUID], subject_id: Optional[UUID]):
+        prog_name = sem_name = subj_name = None
+        if program_id:
+            try:
+                from app.modules.program.ProgramRepository import ProgramRepository
+                prog = ProgramRepository().get_by_id(db, program_id)
+                prog_name = prog.name if prog else str(program_id)[:8]
+            except Exception:
+                prog_name = str(program_id)[:8]
+        if semester_id:
+            try:
+                from app.modules.semester.SemesterRepository import SemesterRepository
+                sem = SemesterRepository().get_by_id(db, semester_id)
+                sem_name = sem.name if sem else str(semester_id)[:8]
+            except Exception:
+                sem_name = str(semester_id)[:8]
+        if subject_id:
+            try:
+                subj = db.query(Subject).filter(Subject.id == subject_id).first()
+                subj_name = subj.name if subj else str(subject_id)[:8]
+            except Exception:
+                subj_name = str(subject_id)[:8]
+        return prog_name or "All", sem_name or "All", subj_name or "All"
+
+    def _chart_trends_png(self, trends: List[Dict[str, Any]]) -> Optional[bytes]:
+        try:
+            import matplotlib
+            matplotlib.use('Agg')
+            import matplotlib.pyplot as plt
+            import io
+            if not trends:
+                return None
+            dates = [t["date"] for t in trends]
+            present = [t["present"] for t in trends]
+            late = [t["late"] for t in trends]
+            absent = [t["absent"] for t in trends]
+            fig, ax = plt.subplots(figsize=(10, 3))
+            ax.plot(dates, present, label="Present", color="#10b981", linewidth=2)
+            ax.plot(dates, late, label="Late", color="#f59e0b", linewidth=2)
+            ax.plot(dates, absent, label="Absent", color="#ef4444", linewidth=2)
+            ax.set_xlabel("Date")
+            ax.set_ylabel("Count")
+            ax.legend()
+            ax.grid(True, alpha=0.3)
+            plt.xticks(rotation=30, fontsize=8)
+            plt.tight_layout()
+            buf = io.BytesIO()
+            plt.savefig(buf, format='png', dpi=100)
+            plt.close(fig)
+            buf.seek(0)
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    def _chart_subjects_png(self, subjects: List[Dict[str, Any]]) -> Optional[bytes]:
+        try:
+            import matplotlib
+            matplotlib.use('Agg')
+            import matplotlib.pyplot as plt
+            import io
+            if not subjects:
+                return None
+            names = [s["subject_name"] for s in subjects]
+            present = [s["present"] for s in subjects]
+            late = [s["late"] for s in subjects]
+            absent = [s["absent"] for s in subjects]
+            x = range(len(names))
+            fig, ax = plt.subplots(figsize=(10, 3))
+            width = 0.6
+            ax.bar(x, present, width, label="Present", color="#10b981")
+            ax.bar(x, late, width, bottom=present, label="Late", color="#f59e0b")
+            # absent stacked
+            bottom2 = [p+l for p,l in zip(present, late)]
+            ax.bar(x, absent, width, bottom=bottom2, label="Absent", color="#ef4444")
+            ax.set_xticks(x)
+            ax.set_xticklabels(names, rotation=20, ha='right', fontsize=8)
+            ax.set_ylabel("Count")
+            ax.legend()
+            plt.tight_layout()
+            buf = io.BytesIO()
+            plt.savefig(buf, format='png', dpi=100)
+            plt.close(fig)
+            buf.seek(0)
+            return buf.getvalue()
+        except Exception:
+            return None
+
+    def export_xlsx(self, db: Session, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None, subject_id: Optional[UUID] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, teacher_id: Optional[UUID] = None, limit: int = 100, include_charts: bool = True) -> bytes:
+        import io
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.utils import get_column_letter
+        s, e = self._resolve_range(start_date, end_date)
+        # Fetch data with teacher scope
+        trends = self._get_attendance_by_day(db, program_id, semester_id, subject_id, s, e, teacher_id)
+        subjects = self._get_subject_breakdown(db, program_id, semester_id, s, e, teacher_id)
+        ranking = self._get_student_ranking(db, program_id, semester_id, subject_id, s, e, teacher_id, limit if limit <= 500 else 500)
+        # Summary KPI
+        total_students = self._count_students(db, program_id, semester_id, teacher_id)
+        today_present, today_late, today_absent, today_total, _ = self._get_today_counts(db, program_id, semester_id, subject_id, teacher_id)
+        prog_lbl, sem_lbl, subj_lbl = self._get_filter_labels(db, program_id, semester_id, subject_id)
+
+        wb = Workbook()
+        # Styles
+        header_fill = PatternFill(start_color="4F46E5", end_color="4F46E5", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True, size=10)
+        title_font = Font(color="4F46E5", bold=True, size=14)
+        thin_border = Border(left=Side(style='thin', color='CBD5E1'), right=Side(style='thin', color='CBD5E1'), top=Side(style='thin', color='CBD5E1'), bottom=Side(style='thin', color='CBD5E1'))
+
+        # Sheet1 Summary
+        ws = wb.active
+        ws.title = "Summary"
+        ws['A1'] = "AttendAI — Dashboard Export"
+        ws['A1'].font = title_font
+        ws['A2'] = f"Filters: Program={prog_lbl} | Semester={sem_lbl} | Subject={subj_lbl} | Date={s} to {e} | Limit={limit} | Generated {date.today()}"
+        ws['A2'].font = Font(color="475569", size=9, italic=True)
+        ws['A4'] = "KPI"
+        ws['B4'] = "Value"
+        for c in ['A4','B4']:
+            ws[c].fill = header_fill
+            ws[c].font = header_font
+            ws[c].alignment = Alignment(horizontal='center')
+            ws[c].border = thin_border
+        kpis = [
+            ("Total Students", total_students),
+            ("Present Today", today_present),
+            ("Late Today", today_late),
+            ("Absent Today", today_absent),
+            ("Today Total", today_total),
+        ]
+        for i, (k,v) in enumerate(kpis, start=5):
+            ws[f'A{i}'] = k
+            ws[f'B{i}'] = v
+            ws[f'A{i}'].border = thin_border
+            ws[f'B{i}'].border = thin_border
+            ws[f'B{i}'].alignment = Alignment(horizontal='center')
+        ws.column_dimensions['A'].width = 22
+        ws.column_dimensions['B'].width = 16
+        ws.freeze_panes = 'A5'
+
+        # Sheet2 Trends
+        ws2 = wb.create_sheet(title="Trends")
+        headers = ["Date","Present","Late","Absent","Total","%"]
+        for col, h in enumerate(headers, start=1):
+            c = ws2.cell(row=1, column=col, value=h)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal='center')
+            c.border = thin_border
+        for r, t in enumerate(trends, start=2):
+            row = [t["date"], t["present"], t["late"], t["absent"], t["total"], t["percentage"]]
+            for col, val in enumerate(row, start=1):
+                c = ws2.cell(row=r, column=col, value=val)
+                c.border = thin_border
+                c.alignment = Alignment(horizontal='center', vertical='center')
+                if col == 6 and isinstance(val, (int,float)) and val is not None and val < 75:
+                    c.fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+        for col in range(1,7):
+            ws2.column_dimensions[get_column_letter(col)].width = 14
+        ws2.auto_filter.ref = f"A1:F{len(trends)+1}"
+        ws2.freeze_panes = 'A2'
+        temp_images = []  # for cleanup after wb.save
+        if include_charts and trends:
+            png = self._chart_trends_png(trends)
+            if png:
+                try:
+                    from openpyxl.drawing.image import Image as XLImage
+                    import tempfile, os
+                    with tempfile.NamedTemporaryFile(delete=False, suffix='.png') as tmp:
+                        tmp.write(png)
+                        tmp_path = tmp.name
+                    temp_images.append(tmp_path)
+                    img = XLImage(tmp_path)
+                    img.width = 800
+                    img.height = 240
+                    ws2.add_image(img, f"A{len(trends)+4}")
+                except Exception:
+                    pass
+
+        # Sheet3 Subjects
+        ws3 = wb.create_sheet(title="Subjects")
+        headers3 = ["Subject","Total","Present","Late","Absent","%"]
+        for col, h in enumerate(headers3, start=1):
+            c = ws3.cell(row=1, column=col, value=h)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal='center')
+            c.border = thin_border
+        for r, sdata in enumerate(subjects, start=2):
+            row = [sdata["subject_name"], sdata["total"], sdata["present"], sdata["late"], sdata["absent"], sdata["percentage"]]
+            for col, val in enumerate(row, start=1):
+                c = ws3.cell(row=r, column=col, value=val)
+                c.border = thin_border
+                c.alignment = Alignment(horizontal='center')
+        for col in range(1,7):
+            ws3.column_dimensions[get_column_letter(col)].width = 16
+        ws3.auto_filter.ref = f"A1:F{len(subjects)+1}" if subjects else "A1:F1"
+        ws3.freeze_panes = 'A2'
+        if include_charts and subjects:
+            png2 = self._chart_subjects_png(subjects)
+            if png2:
+                try:
+                    from openpyxl.drawing.image import Image as XLImage
+                    import tempfile
+                    with tempfile.NamedTemporaryFile(delete=False, suffix='.png') as tmp:
+                        tmp.write(png2)
+                        tmp_path = tmp.name
+                    temp_images.append(tmp_path)
+                    img2 = XLImage(tmp_path)
+                    img2.width = 800
+                    img2.height = 240
+                    ws3.add_image(img2, f"A{len(subjects)+4}")
+                except Exception:
+                    pass
+
+        # Sheet4 Ranking
+        ws4 = wb.create_sheet(title="Ranking")
+        headers4 = ["Rank","Student","Total Days","Present","Late","Absent","Excused","%"]
+        for col, h in enumerate(headers4, start=1):
+            c = ws4.cell(row=1, column=col, value=h)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal='center')
+            c.border = thin_border
+        for idx, r in enumerate(ranking, start=1):
+            vals = [idx, r["user_name"], r["total_days"], r["present"], r["late"], r["absent"], r.get("excused",0), r["percentage"]]
+            for col, val in enumerate(vals, start=1):
+                c = ws4.cell(row=idx+1, column=col, value=val)
+                c.border = thin_border
+                c.alignment = Alignment(horizontal='center')
+                if col == 8 and isinstance(val, (int,float)) and val < 75:
+                    c.fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+                    c.font = Font(color="991B1B", bold=True)
+        for col, w in enumerate([6,22,12,10,10,10,10,10], start=1):
+            ws4.column_dimensions[get_column_letter(col)].width = w
+        ws4.auto_filter.ref = f"A1:H{len(ranking)+1}" if ranking else "A1:H1"
+        ws4.freeze_panes = 'A2'
+        # Print titles
+        for wsx in [ws2, ws3, ws4]:
+            wsx.sheet_properties.pageSetUpPr.fitToPage = True
+            wsx.page_setup.fitToWidth = 1
+            wsx.page_setup.fitToHeight = 0
+
+        # Use temp file for workbook save to avoid Windows BytesIO + images bug (openpyxl fails with two images via BytesIO)
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.xlsx') as tmp_xlsx:
+            tmp_xlsx_path = tmp_xlsx.name
+        try:
+            wb.save(tmp_xlsx_path)
+            with open(tmp_xlsx_path, 'rb') as f:
+                data = f.read()
+        finally:
+            try:
+                if os.path.exists(tmp_xlsx_path):
+                    os.remove(tmp_xlsx_path)
+            except Exception:
+                pass
+            for p in temp_images:
+                try:
+                    if os.path.exists(p):
+                        os.remove(p)
+                except Exception:
+                    pass
+        return data
+
+    def export_pdf(self, db: Session, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None, subject_id: Optional[UUID] = None, start_date: Optional[date] = None, end_date: Optional[date] = None, teacher_id: Optional[UUID] = None, limit: int = 100, include_charts: bool = True) -> bytes:
+        import io
+        s, e = self._resolve_range(start_date, end_date)
+        trends = self._get_attendance_by_day(db, program_id, semester_id, subject_id, s, e, teacher_id)
+        subjects = self._get_subject_breakdown(db, program_id, semester_id, s, e, teacher_id)
+        ranking = self._get_student_ranking(db, program_id, semester_id, subject_id, s, e, teacher_id, limit if limit <= 500 else 500)
+        total_students = self._count_students(db, program_id, semester_id, teacher_id)
+        today_present, today_late, today_absent, today_total, _ = self._get_today_counts(db, program_id, semester_id, subject_id, teacher_id)
+        prog_lbl, sem_lbl, subj_lbl = self._get_filter_labels(db, program_id, semester_id, subject_id)
+
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+        from reportlab.lib.units import mm
+        from reportlab.lib.colors import HexColor, white
+        from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, Image as RLImage, PageBreak
+        from reportlab.lib.enums import TA_CENTER, TA_LEFT
+
+        buf = io.BytesIO()
+        doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=14*mm, rightMargin=14*mm, topMargin=12*mm, bottomMargin=12*mm, title="AttendAI Dashboard Export", author="AttendAI")
+        styles = getSampleStyleSheet()
+        title_style = ParagraphStyle('TitleCustom', parent=styles['Heading1'], fontSize=16, textColor=HexColor("#4f46e5"), alignment=TA_CENTER, spaceAfter=2*mm)
+        subtitle_style = ParagraphStyle('Sub', parent=styles['Normal'], fontSize=8, textColor=HexColor("#475569"), alignment=TA_CENTER, spaceAfter=4*mm)
+        h2 = ParagraphStyle('H2', parent=styles['Heading2'], fontSize=12, textColor=HexColor("#0f172a"), spaceBefore=6*mm, spaceAfter=3*mm)
+        small = ParagraphStyle('Small', parent=styles['Normal'], fontSize=8, textColor=HexColor("#475569"))
+
+        story = []
+        story.append(Paragraph("AttendAI — Dashboard Export", title_style))
+        story.append(Paragraph(f"Filters: Program={prog_lbl} | Semester={sem_lbl} | Subject={subj_lbl} | Date={s} to {e} | Limit={limit} | Generated {date.today()}", subtitle_style))
+
+        # KPI Table
+        story.append(Paragraph("Summary KPIs", h2))
+        kpi_data = [["Metric","Value"],["Total Students", str(total_students)], ["Present Today", str(today_present)], ["Late Today", str(today_late)], ["Absent Today", str(today_absent)], ["Today Total", str(today_total)]]
+        t = Table(kpi_data, colWidths=[60*mm, 40*mm])
+        t.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0), HexColor("#4f46e5")),('TEXTCOLOR',(0,0),(-1,0), white),('ALIGN',(0,0),(-1,-1),'CENTER'),('FONTNAME',(0,0),(-1,0),'Helvetica-Bold'),('FONTSIZE',(0,0),(-1,-1), 9),('GRID',(0,0),(-1,-1), 0.5, HexColor("#cbd5e1")),('ROWBACKGROUNDS',(0,1),(-1,-1), [white, HexColor("#f1f5f9")])]))
+        story.append(t)
+
+        # Trends
+        story.append(Paragraph("Attendance Trends (by day)", h2))
+        if trends:
+            if include_charts:
+                png = self._chart_trends_png(trends)
+                if png:
+                    img = RLImage(io.BytesIO(png), width=170*mm, height=50*mm)
+                    story.append(img)
+            # Table truncated to 30 rows for PDF
+            data = [["Date","Present","Late","Absent","Total","%"]] + [[str(t["date"]), str(t["present"]), str(t["late"]), str(t["absent"]), str(t["total"]), str(t["percentage"] if t["percentage"] is not None else "-")] for t in trends[:30]]
+            tt = Table(data, colWidths=[30*mm,20*mm,20*mm,20*mm,20*mm,20*mm])
+            tt.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0), HexColor("#4f46e5")),('TEXTCOLOR',(0,0),(-1,0), white),('ALIGN',(0,0),(-1,-1),'CENTER'),('FONTSIZE',(0,0),(-1,-1),7),('GRID',(0,0),(-1,-1),0.5,HexColor("#cbd5e1")),('ROWBACKGROUNDS',(0,1),(-1,-1),[white,HexColor("#f8fafc")])]))
+            story.append(Spacer(1,3*mm))
+            story.append(tt)
+            if len(trends) > 30:
+                story.append(Paragraph(f"... and {len(trends)-30} more days (see Excel for full)", small))
+        else:
+            story.append(Paragraph("No trend data for selected filters.", small))
+
+        # Subject breakdown
+        story.append(Paragraph("Subject Breakdown", h2))
+        if subjects:
+            if include_charts:
+                png2 = self._chart_subjects_png(subjects)
+                if png2:
+                    img2 = RLImage(io.BytesIO(png2), width=170*mm, height=50*mm)
+                    story.append(img2)
+            data2 = [["Subject","Total","Present","Late","Absent","%"]] + [[s["subject_name"], str(s["total"]), str(s["present"]), str(s["late"]), str(s["absent"]), str(s["percentage"])] for s in subjects]
+            t2 = Table(data2, colWidths=[45*mm,20*mm,20*mm,20*mm,20*mm,20*mm])
+            t2.setStyle(TableStyle([('BACKGROUND',(0,0),(-1,0), HexColor("#4f46e5")),('TEXTCOLOR',(0,0),(-1,0), white),('ALIGN',(0,0),(-1,-1),'CENTER'),('FONTSIZE',(0,0),(-1,-1),7),('GRID',(0,0),(-1,-1),0.5,HexColor("#cbd5e1"))]))
+            story.append(Spacer(1,3*mm))
+            story.append(t2)
+        else:
+            story.append(Paragraph("No subject data.", small))
+
+        # Ranking
+        story.append(Paragraph(f"Student Ranking (Top {len(ranking)})", h2))
+        if ranking:
+            hdr = ["Rank","Student","Total","Present","Late","Absent","Excused","%"]
+            rows = []
+            for idx, r in enumerate(ranking, start=1):
+                rows.append([str(idx), r["user_name"], str(r["total_days"]), str(r["present"]), str(r["late"]), str(r["absent"]), str(r.get("excused",0)), str(r["percentage"])])
+            data3 = [hdr] + rows
+            colWs = [14*mm,45*mm,18*mm,18*mm,18*mm,18*mm,18*mm,14*mm]
+            t3 = Table(data3, colWidths=colWs, repeatRows=1)
+            style = [('BACKGROUND',(0,0),(-1,0), HexColor("#4f46e5")),('TEXTCOLOR',(0,0),(-1,0), white),('ALIGN',(0,0),(-1,-1),'CENTER'),('FONTSIZE',(0,0),(-1,-1),7),('GRID',(0,0),(-1,-1),0.5,HexColor("#cbd5e1")),('ROWBACKGROUNDS',(0,1),(-1,-1),[white,HexColor("#f8fafc")])]
+            # Highlight <75
+            for i, r in enumerate(ranking, start=1):
+                if r["percentage"] is not None and r["percentage"] < 75:
+                    style.append(('BACKGROUND', (7,i), (7,i), HexColor("#fee2e2")))
+                    style.append(('TEXTCOLOR', (7,i), (7,i), HexColor("#991b1b")))
+            t3.setStyle(TableStyle(style))
+            story.append(t3)
+        else:
+            story.append(Paragraph("No ranking data — no sessions in range.", small))
+
+        story.append(Spacer(1,6*mm))
+        story.append(Paragraph(f"Generated by AttendAI on {date.today()} — secure face-recognition attendance. Filters: Program={prog_lbl}, Semester={sem_lbl}, Subject={subj_lbl}, Range={s} to {e}", ParagraphStyle('Footer', parent=small, alignment=TA_CENTER, textColor=HexColor("#94a3b8"))))
+
+        def _footer(canvas, doc):
+            canvas.saveState()
+            canvas.setFont('Helvetica', 7)
+            canvas.setFillColor(HexColor("#94a3b8"))
+            canvas.drawCentredString(A4[0]/2, 10*mm, f"AttendAI Dashboard — Page {doc.page}")
+            canvas.restoreState()
+        doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
+        buf.seek(0)
+        return buf.getvalue()
