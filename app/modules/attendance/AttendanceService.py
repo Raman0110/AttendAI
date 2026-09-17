@@ -24,6 +24,7 @@ from app.modules.subject.SubjectRepository import SubjectRepository
 from app.modules.auth.AuthRepository import AuthRepository
 from app.modules.attendance.Dtos.AttendanceSummaryDto import AttendanceSummaryDto, AttendanceSummaryResponseDto
 from app.modules.attendance.AlreadyMarkedCache import should_suppress, mark_notified
+from app.modules.holiday.HolidayRepository import HolidayRepository
 
 logger = logging.getLogger(__name__)
 
@@ -107,8 +108,21 @@ class AttendanceService(IAttendanceService):
         self._assignment_repo = TeacherAssignmentRepository()
         self._subject_repo = SubjectRepository()
         self._auth_repo = AuthRepository()
+        self._holiday_repo = HolidayRepository()
+
+    def _assert_not_holiday(self, db: Session, program_id: Optional[UUID], check_date: date) -> None:
+        try:
+            dates = self._holiday_repo.get_distinct_dates_in_range(db, program_id, check_date, check_date)
+            if check_date in dates:
+                raise BadRequestException(f"Cannot proceed: {check_date} is a holiday for this program. Attendance is disabled.")
+        except BadRequestException:
+            raise
+        except Exception as ex:
+            logger.warning(f"[_assert_not_holiday] skipped: {ex}")
 
     def _validate_scan_context(self, db: Session, teacher_id: UUID, program_id: UUID, semester_id: UUID, subject_id: UUID) -> None:
+        # Block if today is holiday for this program
+        self._assert_not_holiday(db, program_id, date.today())
         assignment = self._assignment_repo.get_by_teacher_program_semester_subject(db, teacher_id, program_id, semester_id, subject_id)
         if assignment is None:
             raise BadRequestException("You are not assigned to teach this subject for the selected program and semester")
@@ -415,6 +429,20 @@ class AttendanceService(IAttendanceService):
         return AttendanceMapper.to_response(record)
 
     def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
+        # Block if holiday for that program/date
+        prog_for_check = getattr(payload, "program_id", None)
+        if prog_for_check is None:
+            try:
+                u = self._auth_repo.get_by_id(db, payload.user_id)
+                prog_for_check = getattr(u, "program_id", None) if u else None
+            except Exception:
+                prog_for_check = None
+        try:
+            self._assert_not_holiday(db, prog_for_check, payload.date)
+        except BadRequestException:
+            raise
+        except Exception:
+            pass
         existing = self._repo.get_by_user_and_date_and_subject(db, payload.user_id, payload.date, payload.subject_id)
 
         if existing is not None:
@@ -486,61 +514,80 @@ class AttendanceService(IAttendanceService):
         mark_date: date, mark_time: Optional[time],
         status: str, program_id: Optional[UUID] = None, semester_id: Optional[UUID] = None,
     ) -> None:
+        student_name = "student"
+        subject_name = "the subject"
+        time_str = mark_time.strftime("%H:%M") if mark_time is not None else "-"
+        # Resolve names early for in-app notification regardless of parent email
         try:
             user = self._auth_repo.get_by_id(db, user_id)
             if user is None:
                 logger.info("[notify_parent] student not found, skipped")
                 return
-            parent_email = cast(Optional[str], getattr(user, "parent_email", None))
             student_name = cast(Optional[str], user.full_name) or cast(str, user.username)
-            if not parent_email:
-                logger.info(f"[notify_parent] no parent email for {student_name}, skipped")
-                return
-
             subject = self._subject_repo.get_by_id(db, subject_id)
             subject_name = cast(Optional[str], subject.name) if subject is not None else "the subject"
             time_str = mark_time.strftime("%H:%M") if mark_time is not None else "-"
-
-            pid = program_id or cast(Optional[UUID], user.program_id)
-            sid = semester_id or cast(Optional[UUID], user.semester_id)
-            program_name: Optional[str] = None
-            semester_name: Optional[str] = None
-            if pid is not None:
-                from app.modules.program.ProgramRepository import ProgramRepository
-                program = ProgramRepository().get_by_id(db, pid)
-                program_name = cast(Optional[str], program.name) if program is not None else None
-            if sid is not None:
-                from app.modules.semester.SemesterRepository import SemesterRepository
-                semester = SemesterRepository().get_by_id(db, sid)
-                semester_name = cast(Optional[str], semester.name) if semester is not None else None
-
-            context = {
-                "student_name": student_name,
-                "username": user.username,
-                "subject_name": subject_name,
-                "date": str(mark_date),
-                "time": time_str,
-                "program_name": program_name,
-                "semester_name": semester_name,
-                "institution": "AttendAI",
-            }
-
-            label = "Absence" if status == "absent" else "Late"
-            fallback_subject = f"{label} Notification - {student_name}"
-            fallback_body = (
-                "Dear Parent/Guardian,\n\n"
-                f"This is to inform you that {student_name} was marked {status} for "
-                f"{subject_name} on {mark_date} at {time_str}.\n\n"
-                "If you have any questions, please contact the institution.\n\n"
-                "Regards,\nAttendAI"
-            )
-
-            from app.modules.email_template.EmailTemplateService import EmailTemplateService
-            EmailTemplateService().send_typed(db, status, parent_email, context, fallback_subject, fallback_body)
-            logger.info(f"[notify_parent] {status} email sent to {parent_email} for {student_name}")
+        except Exception:
+            pass
+        # Try email to parent if available
+        try:
+            user = self._auth_repo.get_by_id(db, user_id)
+            if user is None:
+                logger.info("[notify_parent] student not found, skipped email")
+            else:
+                parent_email = cast(Optional[str], getattr(user, "parent_email", None))
+                student_name_mail = cast(Optional[str], user.full_name) or cast(str, user.username)
+                if not parent_email:
+                    logger.info(f"[notify_parent] no parent email for {student_name_mail}, skipped email")
+                else:
+                    subject_obj = self._subject_repo.get_by_id(db, subject_id)
+                    subject_name_mail = cast(Optional[str], subject_obj.name) if subject_obj is not None else "the subject"
+                    pid = program_id or cast(Optional[UUID], user.program_id)
+                    sid = semester_id or cast(Optional[UUID], user.semester_id)
+                    program_name: Optional[str] = None
+                    semester_name: Optional[str] = None
+                    if pid is not None:
+                        from app.modules.program.ProgramRepository import ProgramRepository
+                        program = ProgramRepository().get_by_id(db, pid)
+                        program_name = cast(Optional[str], program.name) if program is not None else None
+                    if sid is not None:
+                        from app.modules.semester.SemesterRepository import SemesterRepository
+                        semester = SemesterRepository().get_by_id(db, sid)
+                        semester_name = cast(Optional[str], semester.name) if semester is not None else None
+                    context = {
+                        "student_name": student_name_mail,
+                        "username": user.username,
+                        "subject_name": subject_name_mail,
+                        "date": str(mark_date),
+                        "time": time_str,
+                        "program_name": program_name,
+                        "semester_name": semester_name,
+                        "institution": "AttendAI",
+                    }
+                    label = "Absence" if status == "absent" else "Late"
+                    fallback_subject = f"{label} Notification - {student_name_mail}"
+                    fallback_body = (
+                        "Dear Parent/Guardian,\n\n"
+                        f"This is to inform you that {student_name_mail} was marked {status} for "
+                        f"{subject_name_mail} on {mark_date} at {time_str}.\n\n"
+                        "If you have any questions, please contact the institution.\n\n"
+                        "Regards,\nAttendAI"
+                    )
+                    from app.modules.email_template.EmailTemplateService import EmailTemplateService
+                    EmailTemplateService().send_typed(db, status, parent_email, context, fallback_subject, fallback_body)
+                    logger.info(f"[notify_parent] {status} email sent to {parent_email} for {student_name_mail}")
         except Exception as ex:
             logger.error(f"[notify_parent] failed to send {status} email for user {user_id}: {ex}")
             logger.exception(ex)
+        # Always create in-app notification for student (regardless of parent email)
+        try:
+            from app.modules.notification.NotificationService import NotificationService
+            notif_title = f"{status.title()} — {subject_name} {mark_date}"
+            notif_body = f"You were marked {status} for {subject_name} on {mark_date} at {time_str}."
+            NotificationService().create_for_user(db, user_id, notif_title, notif_body, status, "/my-attendance")
+            logger.info(f"[notify_parent] in-app {status} notification created for {student_name}")
+        except Exception as ex:
+            logger.warning(f"[notify_parent] in-app notification failed for {user_id}: {ex}")
 
     def delete(self, db: Session, record_id: UUID) -> None:
         record = self._repo.get_by_id(db, record_id)
@@ -560,6 +607,29 @@ class AttendanceService(IAttendanceService):
         total_days = self._session_repo.count_ended_by_program_semester_subject_date_range(
             db, program_id, semester_id, subject_id, start_date, end_date,
         )
+        # Subtract holidays (institute-wide + program-specific) overlapping range; handles distinct dates
+        try:
+            from app.modules.class_session.ClassSession import ClassSession as _CS
+            holiday_count = self._holiday_repo.count_in_range(db, program_id, start_date, end_date)
+            # Ensure holidays only subtract if they overlap with session dates
+            # Get distinct session dates
+            session_dates = set(
+                r[0] for r in db.query(_CS.date).filter(
+                    _CS.program_id == program_id,
+                    _CS.semester_id == semester_id,
+                    _CS.subject_id == subject_id,
+                    _CS.date >= start_date,
+                    _CS.date <= end_date,
+                    _CS.ended_at != None,
+                    _CS.is_deleted == False,
+                ).all()
+            )
+            holiday_dates = self._holiday_repo.get_distinct_dates_in_range(db, program_id, start_date, end_date)
+            overlapping = len(session_dates.intersection(holiday_dates))
+            # Use overlapping count if sessions exist, otherwise holiday_count
+            total_days = max(0, total_days - (overlapping if overlapping else min(holiday_count, total_days)))
+        except Exception as ex:
+            logger.warning(f"[get_summary] holiday subtraction skipped: {ex}")
 
         program = ProgramRepository().get_by_id(db, program_id)
         semester = SemesterRepository().get_by_id(db, semester_id)

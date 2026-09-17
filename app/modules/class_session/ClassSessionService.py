@@ -22,8 +22,23 @@ class ClassSessionService(IClassSessionService):
 
     def __init__(self):
         self._repo: IClassSessionRepository = ClassSessionRepository()
+        try:
+            from app.modules.holiday.HolidayRepository import HolidayRepository
+            self._holiday_repo = HolidayRepository()
+        except Exception:
+            self._holiday_repo = None
 
     def create(self, db: Session, payload: ClassSessionCreateRequestDto, teacher_id: UUID) -> ClassSessionResponseDto:
+        # Block if holiday for this program/date
+        if self._holiday_repo is not None:
+            try:
+                dates = self._holiday_repo.get_distinct_dates_in_range(db, payload.program_id, payload.date, payload.date)
+                if payload.date in dates:
+                    raise BadRequestException(f"Cannot create session: {payload.date} is a holiday for this program.")
+            except BadRequestException:
+                raise
+            except Exception as ex:
+                logger.warning(f"[create] holiday check skipped: {ex}")
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, payload.date,
         )
@@ -61,6 +76,17 @@ class ClassSessionService(IClassSessionService):
         self, db: Session, payload: ClassSessionStartRequestDto, teacher_id: UUID,
     ) -> ClassSessionResponseDto:
         now = datetime.now()
+        # Block if holiday today for this program
+        if self._holiday_repo is not None:
+            try:
+                from datetime import date as _d
+                dates = self._holiday_repo.get_distinct_dates_in_range(db, payload.program_id, now.date(), now.date())
+                if now.date() in dates:
+                    raise BadRequestException(f"Cannot start session: {now.date()} is a holiday for this program.")
+            except BadRequestException:
+                raise
+            except Exception as ex:
+                logger.warning(f"[start_session] holiday check skipped: {ex}")
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, now.date(),
         )

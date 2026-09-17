@@ -18,6 +18,7 @@ from app.modules.auth.Role import Role
 from app.modules.teacher_assignment.TeacherAssignmentRepository import TeacherAssignmentRepository
 from app.modules.class_session.ClassSession import ClassSession
 from app.modules.subject.Subject import Subject
+from app.modules.holiday.HolidayRepository import HolidayRepository
 
 
 class DashboardService(IDashboardService):
@@ -26,6 +27,7 @@ class DashboardService(IDashboardService):
         self._attendance_repo = AttendanceRepository()
         self._encoding_repo = FaceEncodingRepository()
         self._assignment_repo = TeacherAssignmentRepository()
+        self._holiday_repo = HolidayRepository()
 
     def _resolve_range(self, start_date: Optional[date], end_date: Optional[date]):
         if start_date and end_date:
@@ -269,6 +271,23 @@ class DashboardService(IDashboardService):
             if triples is not None:
                 q_total = q_total.filter(or_(*[and_(ClassSession.program_id == p, ClassSession.semester_id == s, ClassSession.subject_id == subj) for p, s, subj in triples]))
         total_days = q_total.scalar() or 0
+        # Subtract holidays distinct in range for this program scope
+        try:
+            prog_for_holiday = program_id  # None means institute-wide, count all holidays globally
+            holiday_dates = self._holiday_repo.get_distinct_dates_in_range(db, prog_for_holiday, s, e) if total_days>0 else set()
+            # Need overlapping with session dates for accurate subtraction when multiple programs
+            if holiday_dates:
+                session_dates = set(r[0] for r in db.query(ClassSession.date).filter(ClassSession.date >= s, ClassSession.date <= e, ClassSession.ended_at != None, ClassSession.is_deleted == False).all())
+                # Filter session_dates by program if filter present – already applied to total_days query, so use same filter for holiday intersection logic?
+                # For global (no program_id), intersection is with all session dates
+                overlapping = len(session_dates.intersection(holiday_dates))
+                if overlapping:
+                    total_days = max(0, total_days - overlapping)
+                elif program_id is None:
+                    # Global view: subtract holidays that fall within range even if not exactly matching session date – fallback to distinct count capped
+                    total_days = max(0, total_days - min(len(holiday_dates), total_days))
+        except Exception:
+            pass
         if total_days == 0:
             return []
 

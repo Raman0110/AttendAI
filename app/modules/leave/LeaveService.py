@@ -38,6 +38,36 @@ class LeaveService:
                 self._repo.add(db, leave)
                 uow.commit()
             results.append(self._to_response(db, leave))
+        # Notify teachers assigned to this program/semester/subject (in-app + WS)
+        try:
+            from app.modules.notification.NotificationService import NotificationService
+            from app.modules.subject.SubjectRepository import SubjectRepository
+            subject_names = {}
+            for r in results:
+                subj = SubjectRepository().get_by_id(db, r.subject_id)
+                subject_names[r.subject_id] = subj.name if subj else str(r.subject_id)[:8]
+            # Find teachers for each subject's triple
+            for subj_id in payload.subject_ids:
+                teachers = db.query(TeacherAssignment).filter(
+                    TeacherAssignment.program_id == student.program_id,
+                    TeacherAssignment.semester_id == student.semester_id,
+                    TeacherAssignment.subject_id == subj_id,
+                    TeacherAssignment.is_deleted == False
+                ).all()
+                for t in teachers:
+                    try:
+                        NotificationService().create_for_user(
+                            db, t.teacher_id,
+                            f"Leave Request — {student.full_name or student.username} ({payload.leave_type})",
+                            f"{student.full_name or student.username} requested {payload.leave_type} leave for {subject_names.get(subj_id, 'subject')} {payload.start_date} to {payload.end_date}. Reason: {payload.reason or '-'}",
+                            "leave_request",
+                            "/leave-requests"
+                        )
+                    except Exception:
+                        pass
+        except Exception as ex:
+            import logging
+            logging.getLogger(__name__).warning(f"[leave notify teacher] failed: {ex}")
         return results
 
     def get_my(self, db: Session, student_id: UUID) -> List[LeaveResponseDto]:
@@ -95,6 +125,22 @@ class LeaveService:
             for r in records:
                 r.is_excused = True
             db.commit()
+        # Notify student of review result
+        try:
+            from app.modules.notification.NotificationService import NotificationService
+            from app.modules.auth.User import User as _U
+            reviewer = db.query(_U).filter(_U.id == teacher_id).first()
+            reviewer_name = reviewer.full_name if reviewer and reviewer.full_name else str(teacher_id)[:8]
+            stu = db.query(User).filter(User.id == leave.student_id).first()
+            subj_name = leave.subject.name if leave.subject else str(leave.subject_id)[:8]
+            notif_title = f"Leave {payload.status.title()} — {subj_name}"
+            notif_body = f"Your {leave.leave_type} leave {leave.start_date} to {leave.end_date} for {subj_name} was {payload.status} by {reviewer_name}."
+            if payload.remarks:
+                notif_body += f" Remarks: {payload.remarks}"
+            NotificationService().create_for_user(db, leave.student_id, notif_title, notif_body, f"leave_{payload.status}", "/my-leaves")
+        except Exception as ex:
+            import logging
+            logging.getLogger(__name__).warning(f"[leave notify student] failed: {ex}")
         return self._to_response(db, leave)
 
     def _to_response(self, db: Session, leave: LeaveRequest) -> LeaveResponseDto:

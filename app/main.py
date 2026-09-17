@@ -25,6 +25,8 @@ from app.modules.email_setting.EmailSettingController import router as email_set
 from app.modules.email_template.EmailTemplateController import router as email_template_router
 from app.modules.notice.NoticeController import router as notice_router
 from app.modules.leave.LeaveController import router as leave_router
+from app.modules.holiday.HolidayController import router as holiday_router
+from app.modules.notification.NotificationController import router as notification_router
 from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
 
@@ -86,6 +88,16 @@ app.include_router(email_setting_router)
 app.include_router(email_template_router)
 app.include_router(notice_router)
 app.include_router(leave_router)
+app.include_router(holiday_router)
+app.include_router(notification_router)
+
+
+from fastapi import WebSocket, WebSocketDisconnect, Query
+
+@app.websocket("/ws/notifications")
+async def ws_notifications(websocket: WebSocket, token: str = Query(None)):
+    from app.modules.notification.NotificationWsController import websocket_endpoint
+    await websocket_endpoint(websocket, token)
 
 
 @app.get("/health")
