@@ -12,6 +12,7 @@ from app.modules.auth.Contracts.IAuthRepository import IAuthRepository
 from app.modules.auth.Dtos.AuthRequestDto import (
     UserCreateRequestDto,
     UserLoginRequestDto,
+    FaceLoginRequestDto,
     ChangePasswordRequestDto,
     UserUpdateRequestDto,
 )
@@ -26,6 +27,11 @@ from app.modules.auth.UserRole import UserRole
 logger = logging.getLogger(__name__)
 
 DEFAULT_ROLE_NAME = "student"
+
+# In-memory rate limit for face login: ip -> (count, window_start)
+_face_login_attempts: dict[str, list] = {}
+_FACE_LOGIN_MAX_ATTEMPTS = 5
+_FACE_LOGIN_WINDOW_SEC = 60
 
 
 class AuthService(IAuthService):
@@ -137,6 +143,66 @@ class AuthService(IAuthService):
             access_token=access_token,
             expires_in=1800,
         )
+
+    def face_login(self, db: Session, payload: FaceLoginRequestDto, client_ip: Optional[str] = None) -> TokenResponseDto:
+        from app.core.face_analyzer import FaceAnalyzer
+        from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository
+
+        analyzer = FaceAnalyzer.get_instance()
+        result = analyzer.extract(payload.image_base64)
+        if result is None:
+            raise UnauthorizedException("No face detected. Please use password.")
+        if not result.get("is_real", True):
+            raise UnauthorizedException("Spoof detected — please use real face or password.")
+
+        # Rate limit recognition attempts per IP
+        import time
+        now = time.time()
+        if client_ip:
+            lst = _face_login_attempts.get(client_ip, [])
+            lst = [t for t in lst if now - t < _FACE_LOGIN_WINDOW_SEC]
+            if len(lst) >= _FACE_LOGIN_MAX_ATTEMPTS:
+                raise UnauthorizedException("Too many face login attempts. Please use password for 5 minutes.")
+            lst.append(now)
+            _face_login_attempts[client_ip] = lst
+
+        # Find best match using same logic as attendance
+        from app.modules.face_encoding.FaceEncodingRepository import FaceEncodingRepository as FER
+        import numpy as np
+        from typing import List, cast
+        from uuid import UUID as U
+
+        all_encodings = FER().get_all_active(db)
+        if not all_encodings:
+            raise UnauthorizedException("No face enrolled. Contact admin.")
+
+        # Reuse matching logic (cosine, threshold 0.35, margin 0.1)
+        # Import here to avoid circular
+        from app.modules.attendance.AttendanceService import _find_best_match, MATCH_THRESHOLD
+        embedding = result["embedding"]
+        matched_user_id, distance, _ = _find_best_match(embedding, all_encodings, MATCH_THRESHOLD)
+        if matched_user_id is None:
+            raise UnauthorizedException("Face not recognized. Please use password or contact admin.")
+
+        user = self._repo.get_by_id(db, matched_user_id)
+        if not user or user.is_deleted or not user.is_active:
+            raise UnauthorizedException("User not found or inactive.")
+
+        # Check enrollment count >=3 (5 angles ideal)
+        encs = FER().get_by_user(db, matched_user_id)
+        if len(encs) < 3:
+            raise UnauthorizedException("Face encoding incomplete — need at least 3 samples. Contact admin.")
+
+        # Success: clear rate limit for this IP
+        if client_ip and client_ip in _face_login_attempts:
+            # Remove successful attempts? Keep but reduce
+            try:
+                _face_login_attempts[client_ip] = []
+            except Exception:
+                pass
+
+        access_token = create_access_token(user.id, user.username, user.role)
+        return TokenResponseDto(access_token=access_token, expires_in=1800)
 
     def change_password(self, db: Session, user_id: UUID, payload: ChangePasswordRequestDto) -> bool:
         user = self._repo.get_by_id(db, user_id)

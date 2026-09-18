@@ -41,6 +41,8 @@ class FaceEncodingService(IFaceEncodingService):
         result = analyzer.extract(payload.image_base64)
         if result is None:
             raise BadRequestException("No face detected in the image")
+        if not result.get("is_real", True):
+            raise BadRequestException("Spoof detected — please use real face")
 
         embedding = result["embedding"]
         box = result["box"]

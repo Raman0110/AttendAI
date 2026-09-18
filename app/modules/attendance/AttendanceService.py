@@ -316,9 +316,13 @@ class AttendanceService(IAttendanceService):
                 results.append(ScanMatchResult(status="unrecognized"))
                 continue
 
-            embedding = cast(List[float], emb_result["embedding"])
             box = cast(Optional[List[float]], emb_result.get("box"))
             landmarks = cast(Optional[List[List[float]]], emb_result.get("landmarks"))
+            if not emb_result.get("is_real", True):
+                results.append(ScanMatchResult(status="spoof", box=box, landmarks=landmarks))
+                continue
+
+            embedding = cast(List[float], emb_result["embedding"])
             user_id, distance, user_name = _find_best_match(embedding, all_encodings, MATCH_THRESHOLD)
             if user_id is None:
                 results.append(ScanMatchResult(status="unrecognized", box=box, landmarks=landmarks))

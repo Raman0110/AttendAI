@@ -3,9 +3,10 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import date
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, BackgroundTasks, Request
 from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
+from app.modules.audit.AuditService import AuditService
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_active_user, require_role
@@ -25,6 +26,17 @@ logger = logging.getLogger(__name__)
 
 router = ApiRouter(prefix="/api/attendance", tags=["Attendance"])
 service = AttendanceService()
+audit_service = AuditService()
+
+def _audit(request: Request, background_tasks: BackgroundTasks, actor: User, action: str, entity_type: str, entity_id, before, after):
+    try:
+        ip = request.client.host if request.client else None
+        ua = request.headers.get("user-agent") if request.headers else None
+        actor_id = getattr(actor, "id", None)
+        actor_name = getattr(actor, "full_name", None) or getattr(actor, "username", None) or (str(actor_id)[:8] if actor_id else None)
+        background_tasks.add_task(audit_service.log_async, actor_id, actor_name, action, entity_type, entity_id, before, after, ip, ua)
+    except Exception:
+        pass
 
 
 @router.get("/summary", response_model=ApiResponse[AttendanceSummaryResponseDto])
@@ -153,6 +165,8 @@ def scan_face(
 
 @router.post("/scan-batch", response_model=ApiResponse[FaceScanBatchResponseDto])
 def scan_face_batch(
+    request: Request,
+    background_tasks: BackgroundTasks,
     payload: FaceScanBatchRequestDto,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["teacher"])),
@@ -160,6 +174,7 @@ def scan_face_batch(
     try:
         service._validate_scan_context(db, current_user.id, payload.program_id, payload.semester_id, payload.subject_id)
         result = service.scan_batch(db, payload.encodings, payload.program_id, payload.semester_id, payload.subject_id, suppress_already_marked=payload.suppress_already_marked)
+        _audit(request, background_tasks, current_user, "SCAN", "attendance", None, None, {"program_id": str(payload.program_id), "semester_id": str(payload.semester_id), "subject_id": str(payload.subject_id), "count": len(payload.encodings), "matched": sum(1 for r in result.results if r.status=="matched")})
         return ResponseHandler.success(data=result, message="Batch scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch] Error: {ex}")
@@ -168,6 +183,8 @@ def scan_face_batch(
 
 @router.post("/scan-batch-from-images", response_model=ApiResponse[FaceScanBatchResponseDto])
 def scan_face_batch_from_images(
+    request: Request,
+    background_tasks: BackgroundTasks,
     payload: FaceScanBatchFromImagesRequestDto,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["teacher"])),
@@ -178,6 +195,7 @@ def scan_face_batch_from_images(
             current_user.id,
             suppress_already_marked=payload.suppress_already_marked,
         )
+        _audit(request, background_tasks, current_user, "SCAN", "attendance", None, None, {"program_id": str(payload.program_id), "semester_id": str(payload.semester_id), "subject_id": str(payload.subject_id), "images": len(payload.images), "matched": sum(1 for r in result.results if r.status=="matched")})
         return ResponseHandler.success(data=result, message="Batch image scan completed")
     except Exception as ex:
         logger.error(f"[scan_face_batch_from_images] Error: {ex}")
@@ -200,12 +218,15 @@ def get_by_id(
 
 @router.post("/mark", response_model=ApiResponse[AttendanceResponseDto])
 def mark_attendance(
+    request: Request,
     payload: AttendanceCreateRequestDto,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
         record = service.create(db, payload)
+        _audit(request, background_tasks, current_user, "CREATE", "attendance", getattr(record, 'id', None), None, {"user_id": str(payload.user_id), "subject_id": str(payload.subject_id), "date": str(payload.date), "status": payload.status})
         return ResponseHandler.created(data=record, message="Attendance marked successfully")
     except Exception as ex:
         logger.error(f"[mark_attendance] Error: {ex}")
@@ -214,12 +235,15 @@ def mark_attendance(
 
 @router.post("", response_model=ApiResponse[AttendanceResponseDto])
 def create(
+    request: Request,
     payload: AttendanceCreateRequestDto,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
         record = service.create(db, payload)
+        _audit(request, background_tasks, current_user, "CREATE", "attendance", getattr(record, 'id', None), None, {"user_id": str(payload.user_id), "subject_id": str(payload.subject_id), "date": str(payload.date), "status": payload.status})
         return ResponseHandler.created(data=record, message="Attendance record created successfully")
     except Exception as ex:
         logger.error(f"[create] Error: {ex}")
@@ -230,11 +254,14 @@ def create(
 def update(
     record_id: UUID,
     payload: AttendanceUpdateRequestDto,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
         record = service.update(db, record_id, payload)
+        _audit(request, background_tasks, current_user, "UPDATE", "attendance", record_id, {"record_id": str(record_id)}, payload.model_dump() if hasattr(payload, "model_dump") else str(payload))
         return ResponseHandler.success(data=record, message="Attendance record updated successfully")
     except Exception as ex:
         logger.error(f"[update] Error: {ex}")
@@ -244,11 +271,14 @@ def update(
 @router.delete("/{record_id}", response_model=ApiResponse)
 def delete(
     record_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     try:
         service.delete(db, record_id)
+        _audit(request, background_tasks, current_user, "DELETE", "attendance", record_id, {"record_id": str(record_id)}, None)
         return ResponseHandler.deleted(message="Attendance record deleted successfully")
     except Exception as ex:
         logger.error(f"[delete] Error: {ex}")

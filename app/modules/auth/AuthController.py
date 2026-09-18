@@ -2,9 +2,10 @@ import logging
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, BackgroundTasks, Request
 from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
+from app.modules.audit.AuditService import AuditService
 
 from app.core.database import get_db
 from app.core.unit_of_work import UnitOfWork
@@ -15,6 +16,7 @@ from app.shared.response_handler import ResponseHandler
 from app.modules.auth.Dtos.AuthRequestDto import (
     UserCreateRequestDto,
     UserLoginRequestDto,
+    FaceLoginRequestDto,
     ChangePasswordRequestDto,
     UserUpdateRequestDto,
 )
@@ -32,22 +34,69 @@ logger = logging.getLogger(__name__)
 router = ApiRouter(prefix="/api/auth", tags=["Authentication"])
 service = AuthService()
 role_service = RoleService()
+audit_service = AuditService()
+
+def _audit(request: Request, background_tasks: BackgroundTasks, actor_id, actor_name, action, entity_type, entity_id, before, after):
+    try:
+        ip = request.client.host if request.client else None
+        ua = request.headers.get("user-agent") if request.headers else None
+        background_tasks.add_task(audit_service.log_async, actor_id, actor_name, action, entity_type, entity_id, before, after, ip, ua)
+    except Exception:
+        pass
 
 
 @router.post("/login", response_model=ApiResponse[TokenResponseDto])
-def login(payload: UserLoginRequestDto, db: Session = Depends(get_db)):
+def login(request: Request, background_tasks: BackgroundTasks, payload: UserLoginRequestDto, db: Session = Depends(get_db)):
     try:
         token = service.login(db, payload)
+        # Audit login success - actor from token's user
+        try:
+            from app.core.security import decode_token
+            data = decode_token(token.access_token)
+            _audit(request, background_tasks, data.user_id, data.username, "LOGIN", "auth", None, None, {"username": payload.username, "ip": request.client.host if request.client else None})
+        except Exception:
+            _audit(request, background_tasks, None, payload.username, "LOGIN", "auth", None, None, {"username": payload.username})
         return ResponseHandler.success(data=token, message="Login successful")
     except Exception as ex:
         logger.error(f"[login] Error: {ex}")
+        # Audit failed login
+        try:
+            _audit(request, background_tasks, None, payload.username, "LOGIN", "auth", None, None, {"username": payload.username, "error": str(ex)})
+        except Exception:
+            pass
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.post("/face-login", response_model=ApiResponse[TokenResponseDto])
+def face_login(request: Request, background_tasks: BackgroundTasks, payload: FaceLoginRequestDto, db: Session = Depends(get_db)):
+    try:
+        client_ip = request.client.host if request.client else None
+        token = service.face_login(db, payload, client_ip=client_ip)
+        # Audit face login success
+        try:
+            from app.core.security import decode_token
+            data = decode_token(token.access_token)
+            _audit(request, background_tasks, data.user_id, data.username, "LOGIN", "auth", None, None, {"method": "face", "ip": client_ip})
+        except Exception:
+            _audit(request, background_tasks, None, None, "LOGIN", "auth", None, None, {"method": "face", "ip": client_ip})
+        return ResponseHandler.success(data=token, message="Face login successful")
+    except Exception as ex:
+        logger.error(f"[face_login] Error: {ex}")
+        # Audit failed face login
+        try:
+            ip = request.client.host if request.client else None
+            _audit(request, background_tasks, None, None, "LOGIN", "auth", None, None, {"method": "face", "ip": ip, "error": str(ex)})
+        except Exception:
+            pass
+        # Map to 400/401? Use bad_request with 400 for now
         return ResponseHandler.bad_request(message=str(ex))
 
 
 @router.post("/register", response_model=ApiResponse[UserResponseDto])
-def register(payload: UserCreateRequestDto, db: Session = Depends(get_db)):
+def register(request: Request, background_tasks: BackgroundTasks, payload: UserCreateRequestDto, db: Session = Depends(get_db)):
     try:
         user = service.register(db, payload)
+        _audit(request, background_tasks, getattr(user, 'id', None), getattr(user, 'username', None) or payload.username, "CREATE", "user", getattr(user, 'id', None), None, {"username": payload.username, "email": str(payload.email) if payload.email else None})
         return ResponseHandler.created(data=user, message="User registered successfully")
     except Exception as ex:
         logger.error(f"[register] Error: {ex}")
@@ -66,16 +115,21 @@ def get_current_user(current_user: User = Depends(get_current_user_dep)):
 @router.put("/me", response_model=ApiResponse[UserResponseDto])
 def update_current_user(
     payload: UserUpdateRequestDto,
+    request: Request,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_role(["admin"])),
     db: Session = Depends(get_db),
 ):
     try:
+        before = {"username": current_user.username, "email": current_user.email, "full_name": current_user.full_name}
         user = AuthMapper.apply_update(current_user, payload)
         if payload.role and current_user.is_superuser:
             role = service.resolve_role(db, payload.role)
             service.replace_role(db, current_user, role)
         db.commit()
         db.refresh(current_user)
+        after = {"username": current_user.username, "email": current_user.email, "full_name": current_user.full_name}
+        _audit(request, background_tasks, current_user.id, current_user.username, "UPDATE", "user", current_user.id, before, after)
         return ResponseHandler.success(data=AuthMapper.to_user_response(current_user), message="User updated successfully")
     except Exception as ex:
         logger.error(f"[update_current_user] Error: {ex}")
@@ -153,6 +207,8 @@ def get_user_by_id(
 def update_user(
     user_id: UUID,
     payload: UserUpdateRequestDto,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
@@ -170,6 +226,7 @@ def update_user(
             if existing and existing.id != user.id:
                 return ResponseHandler.bad_request(message="Email already taken")
 
+        before = {"username": user.username, "email": user.email, "full_name": user.full_name, "is_active": user.is_active}
         user = AuthMapper.apply_update(user, payload)
         if payload.role:
             role = service.resolve_role(db, payload.role)
@@ -177,6 +234,8 @@ def update_user(
 
         db.commit()
         db.refresh(user)
+        after = {"username": user.username, "email": user.email, "full_name": user.full_name, "is_active": user.is_active}
+        _audit(request, background_tasks, current_user.id, current_user.username, "UPDATE", "user", user_id, before, after)
         return ResponseHandler.success(data=AuthMapper.to_user_response(user), message="User updated successfully")
     except Exception as ex:
         logger.error(f"[update_user] Error: {ex}")
@@ -186,6 +245,8 @@ def update_user(
 @router.delete("/users/{user_id}", response_model=ApiResponse)
 def delete_user(
     user_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
@@ -196,9 +257,11 @@ def delete_user(
         if user.id == current_user.id:
             return ResponseHandler.bad_request(message="Cannot delete yourself")
 
+        before = {"username": user.username, "email": user.email}
         with UnitOfWork(db) as uow:
             service._repo.soft_delete(db, user)
             uow.commit()
+        _audit(request, background_tasks, current_user.id, current_user.username, "DELETE", "user", user_id, before, None)
         return ResponseHandler.deleted(message="User deleted successfully")
     except Exception as ex:
         logger.error(f"[delete_user] Error: {ex}")

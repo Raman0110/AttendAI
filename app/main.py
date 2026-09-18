@@ -27,6 +27,7 @@ from app.modules.notice.NoticeController import router as notice_router
 from app.modules.leave.LeaveController import router as leave_router
 from app.modules.holiday.HolidayController import router as holiday_router
 from app.modules.notification.NotificationController import router as notification_router
+from app.modules.audit.AuditController import router as audit_router
 from app.core.face_analyzer import FaceAnalyzer
 from app.seed import seed
 
@@ -90,6 +91,7 @@ app.include_router(notice_router)
 app.include_router(leave_router)
 app.include_router(holiday_router)
 app.include_router(notification_router)
+app.include_router(audit_router)
 
 
 from fastapi import WebSocket, WebSocketDisconnect, Query

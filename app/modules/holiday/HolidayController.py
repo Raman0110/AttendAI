@@ -3,7 +3,7 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import date
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, BackgroundTasks, Request
 from sqlalchemy.orm import Session
 
 from app.shared.api_router import ApiRouter
@@ -15,10 +15,22 @@ from app.shared.response_handler import ResponseHandler
 from app.modules.holiday.Dtos.HolidayRequestDto import HolidayCreateRequestDto, HolidayUpdateRequestDto
 from app.modules.holiday.Dtos.HolidayResponseDto import HolidayResponseDto
 from app.modules.holiday.HolidayService import HolidayService
+from app.modules.audit.AuditService import AuditService
 
 logger = logging.getLogger(__name__)
 router = ApiRouter(prefix="/api/holidays", tags=["Holidays"])
 service = HolidayService()
+audit_service = AuditService()
+
+def _audit(request: Request, background_tasks: BackgroundTasks, actor: User, action: str, entity_type: str, entity_id, before, after):
+    try:
+        ip = request.client.host if request.client else None
+        ua = request.headers.get("user-agent") if request.headers else None
+        actor_id = getattr(actor, "id", None)
+        actor_name = getattr(actor, "full_name", None) or getattr(actor, "username", None) or (str(actor_id)[:8] if actor_id else None)
+        background_tasks.add_task(audit_service.log_async, actor_id, actor_name, action, entity_type, entity_id, before, after, ip, ua)
+    except Exception:
+        pass
 
 
 @router.get("", response_model=ApiResponse[List[HolidayResponseDto]])
@@ -74,12 +86,15 @@ def get_by_id(
 
 @router.post("", response_model=ApiResponse[HolidayResponseDto])
 def create(
+    request: Request,
+    background_tasks: BackgroundTasks,
     payload: HolidayCreateRequestDto,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["admin"])),
 ):
     try:
         data = service.create(db, payload)
+        _audit(request, background_tasks, current_user, "CREATE", "holiday", getattr(data, 'id', None), None, payload.model_dump(mode="json") if hasattr(payload, "model_dump") else str(payload))
         return ResponseHandler.created(data=data, message="Holiday created successfully")
     except Exception as ex:
         logger.error(f"[create_holiday] Error: {ex}")
@@ -89,12 +104,15 @@ def create(
 @router.put("/{holiday_id}", response_model=ApiResponse[HolidayResponseDto])
 def update(
     holiday_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
     payload: HolidayUpdateRequestDto,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["admin"])),
 ):
     try:
         data = service.update(db, holiday_id, payload)
+        _audit(request, background_tasks, current_user, "UPDATE", "holiday", holiday_id, {"holiday_id": str(holiday_id)}, payload.model_dump(mode="json") if hasattr(payload, "model_dump") else str(payload))
         return ResponseHandler.success(data=data, message="Holiday updated successfully")
     except Exception as ex:
         logger.error(f"[update_holiday] Error: {ex}")
@@ -104,11 +122,15 @@ def update(
 @router.delete("/{holiday_id}", response_model=ApiResponse)
 def delete(
     holiday_id: UUID,
+    request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_role(["admin"])),
 ):
+
     try:
         service.delete(db, holiday_id)
+        _audit(request, background_tasks, current_user, "DELETE", "holiday", holiday_id, {"holiday_id": str(holiday_id)}, None)
         return ResponseHandler.deleted(message="Holiday deleted successfully")
     except Exception as ex:
         logger.error(f"[delete_holiday] Error: {ex}")

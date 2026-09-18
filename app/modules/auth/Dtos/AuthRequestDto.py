@@ -22,6 +22,10 @@ class UserLoginRequestDto(BaseModel):
     password: str
 
 
+class FaceLoginRequestDto(BaseModel):
+    image_base64: str = Field(..., description="Base64 JPEG without data: prefix")
+
+
 class ChangePasswordRequestDto(BaseModel):
     current_password: str
     new_password: str = Field(..., min_length=8)
