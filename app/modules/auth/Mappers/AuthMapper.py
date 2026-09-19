@@ -35,7 +35,8 @@ class AuthMapper:
         if dto.is_active is not None:
             entity.is_active = dto.is_active
         if dto.phone_number is not None:
-            entity.phone_number = dto.phone_number
+            phone = dto.phone_number.strip() if dto.phone_number else None
+            entity.phone_number = phone or None
         if dto.parent_number is not None:
             entity.parent_number = dto.parent_number
         if dto.parent_email is not None:

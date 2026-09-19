@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, String, Date, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, String, Date, DateTime, ForeignKey, Index, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -9,7 +9,15 @@ from app.core.base_entity import BaseEntity
 class ClassSession(BaseEntity):
     __tablename__ = "class_sessions"
     __table_args__ = (
-        UniqueConstraint("program_id", "semester_id", "subject_id", "date", name="uq_class_session_date"),
+        Index(
+            "uq_class_session_date_active",
+            "program_id",
+            "semester_id",
+            "subject_id",
+            "date",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
         {"schema": "attendance"},
     )
 

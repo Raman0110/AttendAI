@@ -7,7 +7,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_active_user, get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -40,7 +40,7 @@ def assign_semesters(
     program_id: UUID,
     payload: BulkAssignSemestersRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         assignments = service.bulk_assign(db, program_id, payload.semester_ids)
@@ -55,7 +55,7 @@ def unassign_semester(
     program_id: UUID,
     assignment_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.unassign(db, assignment_id)

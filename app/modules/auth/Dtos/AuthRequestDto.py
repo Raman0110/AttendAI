@@ -1,7 +1,7 @@
 from typing import Optional
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 
 class UserCreateRequestDto(BaseModel):
@@ -15,6 +15,16 @@ class UserCreateRequestDto(BaseModel):
     phone_number: Optional[str] = Field(None, max_length=50, pattern=r"^\+?[0-9 ]+$")
     parent_number: Optional[str] = Field(None, max_length=50, pattern=r"^\+?[0-9 ]+$")
     parent_email: Optional[EmailStr] = None
+
+    @model_validator(mode="after")
+    def check_parent_for_student(self):
+        role = (self.role or "").strip().lower()
+        if role == "student":
+            if not self.parent_number or not str(self.parent_number).strip():
+                raise ValueError("Parent phone number is required for student role")
+            if not self.parent_email or not str(self.parent_email).strip():
+                raise ValueError("Parent email is required for student role")
+        return self
 
 
 class UserLoginRequestDto(BaseModel):
@@ -42,3 +52,15 @@ class UserUpdateRequestDto(BaseModel):
     phone_number: Optional[str] = Field(None, max_length=50, pattern=r"^\+?[0-9 ]+$")
     parent_number: Optional[str] = Field(None, max_length=50, pattern=r"^\+?[0-9 ]+$")
     parent_email: Optional[EmailStr] = None
+
+    @model_validator(mode="after")
+    def check_parent_for_student(self):
+        role = (self.role or "").strip().lower()
+        if role == "student":
+            # For updates, only validate if parent fields are explicitly provided
+            if self.parent_number is not None and not str(self.parent_number).strip():
+                raise ValueError("Parent phone number is required for student role")
+            if self.parent_email is not None and not str(self.parent_email).strip():
+                raise ValueError("Parent email is required for student role")
+            # If both are None (not in payload), let service check existing user
+        return self

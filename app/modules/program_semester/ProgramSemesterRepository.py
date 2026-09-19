@@ -30,11 +30,13 @@ class ProgramSemesterRepository(BaseRepository[ProgramSemester], IProgramSemeste
     def get_by_program_semester(
         self, db: Session, program_id: UUID, semester_id: UUID
     ) -> Optional[ProgramSemester]:
+        # Deleted = gone: active-only. Partial index allows fresh reuse.
         return (
             db.query(ProgramSemester)
             .filter(
                 ProgramSemester.program_id == program_id,
                 ProgramSemester.semester_id == semester_id,
+                ProgramSemester.is_deleted == False,
             )
             .first()
         )

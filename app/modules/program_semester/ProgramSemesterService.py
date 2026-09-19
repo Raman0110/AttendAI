@@ -27,32 +27,38 @@ class ProgramSemesterService(IProgramSemesterService):
         results = []
         with UnitOfWork(db) as uow:
             for semester_id in semester_ids:
+                # Deleted = gone: only active blocks. Fresh INSERT allowed for reuse.
                 existing = self._repo.get_by_program_semester(db, program_id, semester_id)
-                if existing and not existing.is_deleted:
+                if existing:
                     continue
 
-                if existing and existing.is_deleted:
-                    existing.is_deleted = False
-                    existing.is_active = True
-                    results.append(existing)
-                else:
-                    assignment = ProgramSemester(program_id=program_id, semester_id=semester_id)
-                    self._repo.add(db, assignment)
-                    results.append(assignment)
+                assignment = ProgramSemester(program_id=program_id, semester_id=semester_id)
+                self._repo.add(db, assignment)
+                results.append(assignment)
             uow.commit()
         return [ProgramSemesterMapper.to_response(a) for a in results]
 
     def unassign(self, db: Session, assignment_id: UUID) -> None:
+        from app.modules.program_semester_subject.ProgramSemesterSubjectRepository import ProgramSemesterSubjectRepository
+
         assignment = self._repo.get_by_id(db, assignment_id)
         if not assignment:
             raise NotFoundException(f"Program semester assignment with id {assignment_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, assignment)
+            # Orphaned subject mappings of this program+semester go too (same transaction)
+            for row in ProgramSemesterSubjectRepository().get_by_program_semester(db, assignment.program_id, assignment.semester_id):
+                ProgramSemesterSubjectRepository().soft_delete(db, row)
             uow.commit()
 
     def clear(self, db: Session, program_id: UUID) -> None:
+        from app.modules.program_semester_subject.ProgramSemesterSubjectRepository import ProgramSemesterSubjectRepository
+
         assignments = self._repo.get_by_program(db, program_id)
+        pss_repo = ProgramSemesterSubjectRepository()
         with UnitOfWork(db) as uow:
             for a in assignments:
                 self._repo.soft_delete(db, a)
+                for row in pss_repo.get_by_program_semester(db, a.program_id, a.semester_id):
+                    pss_repo.soft_delete(db, row)
             uow.commit()

@@ -11,5 +11,12 @@ from app.modules.face_encoding.FaceEncoding import FaceEncoding
 from app.modules.attendance.AttendanceRecord import AttendanceRecord
 from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
 from app.modules.program_semester.ProgramSemester import ProgramSemester
+from app.modules.program_semester_subject.ProgramSemesterSubject import ProgramSemesterSubject
 from app.modules.class_session.ClassSession import ClassSession
 from app.modules.subject.Subject import Subject
+from app.modules.leave.LeaveRequest import LeaveRequest
+from app.modules.holiday.Holiday import Holiday
+from app.modules.notification.Notification import Notification
+from app.modules.audit.AuditLog import AuditLog
+from app.modules.email_template.EmailTemplate import EmailTemplate
+from app.modules.email_setting.EmailSetting import EmailSetting

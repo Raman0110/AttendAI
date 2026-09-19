@@ -33,6 +33,7 @@ class ProgramService(IProgramService):
         return ProgramMapper.to_response(program)
 
     def create(self, db: Session, payload: ProgramCreateRequestDto) -> ProgramResponseDto:
+        # Deleted = gone: only active rows block. Partial index allows reuse via fresh INSERT.
         if self._repo.get_by_code(db, payload.code):
             raise ConflictException(f"Program with code '{payload.code}' already exists")
 
@@ -64,4 +65,6 @@ class ProgramService(IProgramService):
             raise NotFoundException(f"Program with id {program_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, program)
+            from app.core.cascade import cascade_on_program_delete
+            cascade_on_program_delete(db, program_id)
             uow.commit()

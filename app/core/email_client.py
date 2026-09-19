@@ -99,14 +99,27 @@ class EmailClient:
     def __init__(self, config: SmtpConfig):
         self._config = config
 
+    @property
+    def config(self) -> SmtpConfig:
+        return self._config
+
     def _connect(self):
         if self._config.port == 465:
             server = smtplib.SMTP_SSL(self._config.server, self._config.port, timeout=self.TIMEOUT)
         else:
             server = smtplib.SMTP(self._config.server, self._config.port, timeout=self.TIMEOUT)
             server.ehlo()
-            server.starttls()
-            server.ehlo()
+            try:
+                if server.has_extn("STARTTLS"):
+                    server.starttls()
+                    server.ehlo()
+                elif self._config.port == 587:
+                    # Port 587 typically requires STARTTLS; try anyway
+                    server.starttls()
+                    server.ehlo()
+            except smtplib.SMTPException as e:
+                # STARTTLS not available or failed; continue without TLS for port 25/plain
+                logger.warning(f"STARTTLS failed on {self._config.server}:{self._config.port}: {e}; continuing without TLS")
         if self._config.username:
             server.login(self._config.username, self._config.password)
         return server

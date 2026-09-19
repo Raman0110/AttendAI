@@ -7,7 +7,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -24,7 +24,7 @@ service = ModulePermissionService()
 @router.get("", response_model=ApiResponse[List[ModulePermissionResponseDto]])
 def get_all(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         items = service.get_all(db)
@@ -38,7 +38,7 @@ def get_all(
 def get_by_module(
     module_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         items = service.get_by_module(db, module_id)
@@ -52,7 +52,7 @@ def get_by_module(
 def get_by_id(
     mp_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         item = service.get_by_id(db, mp_id)
@@ -66,7 +66,7 @@ def get_by_id(
 def create(
     payload: ModulePermissionCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         item = service.create(db, payload)
@@ -80,7 +80,7 @@ def create(
 def delete(
     mp_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.delete(db, mp_id)

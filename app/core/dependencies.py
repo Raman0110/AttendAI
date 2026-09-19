@@ -5,13 +5,19 @@ from app.modules.auth.AuthService import AuthService
 from app.core.database import get_db
 from app.modules.auth.User import User
 
-bearer_scheme = HTTPBearer()
+bearer_scheme = HTTPBearer(auto_error=False)
 
 def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: Session = Depends(get_db)
 ) -> User:
     """Get current authenticated user."""
+    if credentials is None or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     auth_service = AuthService()
     return auth_service.get_current_user(db, credentials.credentials)
 

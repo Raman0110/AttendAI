@@ -28,6 +28,13 @@ class ClassSessionService(IClassSessionService):
         except Exception:
             self._holiday_repo = None
 
+    def _assert_curriculum(self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID) -> None:
+        from app.modules.program_semester_subject.ProgramSemesterSubjectRepository import ProgramSemesterSubjectRepository
+
+        mapping = ProgramSemesterSubjectRepository().get_by_triple(db, program_id, semester_id, subject_id)
+        if not mapping:
+            raise BadRequestException("Subject is not part of this program and semester. Map it in the program curriculum first.")
+
     def create(self, db: Session, payload: ClassSessionCreateRequestDto, teacher_id: UUID) -> ClassSessionResponseDto:
         # Block if holiday for this program/date
         if self._holiday_repo is not None:
@@ -39,12 +46,14 @@ class ClassSessionService(IClassSessionService):
                 raise
             except Exception as ex:
                 logger.warning(f"[create] holiday check skipped: {ex}")
+        self._assert_curriculum(db, payload.program_id, payload.semester_id, payload.subject_id)
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, payload.date,
         )
         if existing:
             raise ConflictException(f"Session already exists for this program/semester/subject on {payload.date}")
 
+        # Deleted = gone: fresh INSERT allowed via partial unique index.
         entity = ClassSessionMapper.to_entity(payload, teacher_id=teacher_id)
         with UnitOfWork(db) as uow:
             self._repo.add(db, entity)
@@ -87,6 +96,7 @@ class ClassSessionService(IClassSessionService):
                 raise
             except Exception as ex:
                 logger.warning(f"[start_session] holiday check skipped: {ex}")
+        self._assert_curriculum(db, payload.program_id, payload.semester_id, payload.subject_id)
         existing = self._repo.get_by_program_semester_subject_date(
             db, payload.program_id, payload.semester_id, payload.subject_id, now.date(),
         )
@@ -106,6 +116,7 @@ class ClassSessionService(IClassSessionService):
                 uow.commit()
             return ClassSessionMapper.to_response(existing)
 
+        # Deleted = gone: fresh INSERT allowed via partial unique index.
         entity = ClassSession(
             program_id=payload.program_id,
             semester_id=payload.semester_id,

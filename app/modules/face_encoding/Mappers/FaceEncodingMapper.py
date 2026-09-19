@@ -21,6 +21,7 @@ class FaceEncodingMapper:
             detection_box=box,
             detection_score=score,
             image_count=dto.image_count or 1,
+            pose_label=getattr(dto, "pose_label", None),
         )
 
     @staticmethod
@@ -42,6 +43,7 @@ class FaceEncodingMapper:
             detection_box=entity.detection_box,
             detection_score=entity.detection_score,
             image_count=entity.image_count,
+            pose_label=getattr(entity, "pose_label", None),
             created_at=entity.created_at,
             updated_at=entity.updated_at,
         )

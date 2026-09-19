@@ -28,7 +28,7 @@ def get_summary(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         summary = service.get_summary(db, program_id, semester_id, subject_id, start_date, end_date)
@@ -92,7 +92,7 @@ def get_trends(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         # Teacher sees only assigned scope, supervisor sees all
@@ -111,7 +111,7 @@ def get_subject_breakdown(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         teacher_id = current_user.id if current_user.role == "teacher" else None
@@ -131,7 +131,7 @@ def get_student_ranking(
     end_date: Optional[date] = Query(None),
     limit: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         teacher_id = current_user.id if current_user.role == "teacher" else None
@@ -151,7 +151,7 @@ def train_ml(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         result = service.train_at_risk_model(db, program_id, semester_id, subject_id, start_date, end_date)
@@ -169,7 +169,7 @@ def predict_ml(
     start_date: Optional[date] = Query(None),
     end_date: Optional[date] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         teacher_id = current_user.id if current_user.role == "teacher" else None
@@ -191,7 +191,7 @@ def export_dashboard(
     limit: int = Query(100, ge=1, le=500),
     include_charts: bool = Query(True),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_role(["teacher", "supervisor", "coordinator"])),
+    current_user: User = Depends(require_role(["teacher", "admin"])),
 ):
     try:
         teacher_id = current_user.id if current_user.role == "teacher" else None

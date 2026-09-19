@@ -7,7 +7,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_active_user, get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -35,14 +35,12 @@ def get_teacher_assignments(
         return ResponseHandler.bad_request(message=str(ex))
 
 
-@router.post("", response_model=ApiResponse[TeacherAssignmentResponseDto])
-
 @router.post("/bulk", response_model=ApiResponse[List[TeacherAssignmentResponseDto]])
 def bulk_assign_teacher(
     user_id: UUID,
     payload: list[dict],
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         triples = [
@@ -61,7 +59,7 @@ def unassign_teacher(
     user_id: UUID,
     assignment_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.unassign(db, assignment_id)
@@ -75,7 +73,7 @@ def unassign_teacher(
 def clear_teacher_assignments(
     user_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.clear_teacher_assignments(db, user_id)

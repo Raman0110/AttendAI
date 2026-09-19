@@ -10,7 +10,8 @@ class LeaveRequest(BaseEntity):
     student_id = Column(UUID(as_uuid=True), ForeignKey("auth.users.id", ondelete="CASCADE"), nullable=False, index=True)
     program_id = Column(UUID(as_uuid=True), ForeignKey("program.programs.id", ondelete="CASCADE"), nullable=False)
     semester_id = Column(UUID(as_uuid=True), ForeignKey("semester.semesters.id", ondelete="CASCADE"), nullable=False)
-    subject_id = Column(UUID(as_uuid=True), ForeignKey("program.subjects.id", ondelete="CASCADE"), nullable=False)
+    # Nullable: day-based leave (whole day) stores NULL; old per-subject rows keep values.
+    subject_id = Column(UUID(as_uuid=True), ForeignKey("program.subjects.id", ondelete="CASCADE"), nullable=True)
     start_date = Column(Date, nullable=False)
     end_date = Column(Date, nullable=False)
     leave_type = Column(String(20), nullable=False)  # sick/casual

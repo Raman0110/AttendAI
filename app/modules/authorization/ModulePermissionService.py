@@ -46,4 +46,6 @@ class ModulePermissionService:
             raise NotFoundException(f"ModulePermission with id {mp_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, item)
+            from app.core.cascade import cascade_on_module_permission_delete
+            cascade_on_module_permission_delete(db, mp_id)
             uow.commit()

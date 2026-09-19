@@ -202,6 +202,32 @@ def scan_face_batch_from_images(
         return ResponseHandler.bad_request(message=str(ex))
 
 
+@router.get("/history/export", response_model=None)
+def export_history(
+    program_id: UUID = Query(...),
+    semester_id: UUID = Query(...),
+    subject_id: UUID = Query(...),
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_role(["teacher"])),
+):
+    try:
+        # Validate teacher is assigned to this exact program/semester/subject
+        from app.modules.teacher_assignment.TeacherAssignmentRepository import TeacherAssignmentRepository
+        assignment = TeacherAssignmentRepository().get_by_teacher_program_semester_subject(db, current_user.id, program_id, semester_id, subject_id)
+        if assignment is None:
+            return ResponseHandler.bad_request(message="You are not assigned to this subject for the selected program and semester")
+        data = service.export_history_xlsx(db, program_id, semester_id, subject_id, start_date, end_date)
+        from fastapi.responses import StreamingResponse
+        import io
+        headers = {"Content-Disposition": f"attachment; filename=AttendAI_Attendance_History_{start_date}_to_{end_date}.xlsx"}
+        return StreamingResponse(io.BytesIO(data), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", headers=headers)
+    except Exception as ex:
+        logger.error(f"[export_history] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
 @router.get("/{record_id}", response_model=ApiResponse[AttendanceResponseDto])
 def get_by_id(
     record_id: UUID,

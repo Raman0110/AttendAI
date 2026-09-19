@@ -7,7 +7,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -24,7 +24,7 @@ service = PermissionService()
 @router.get("", response_model=ApiResponse[List[PermissionResponseDto]])
 def get_all(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         permissions = service.get_all(db)
@@ -38,7 +38,7 @@ def get_all(
 def get_by_id(
     permission_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         permission = service.get_by_id(db, permission_id)
@@ -52,7 +52,7 @@ def get_by_id(
 def create(
     payload: PermissionCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         permission = service.create(db, payload)
@@ -67,7 +67,7 @@ def update(
     permission_id: UUID,
     payload: PermissionUpdateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         permission = service.update(db, permission_id, payload)
@@ -81,7 +81,7 @@ def update(
 def delete(
     permission_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.delete(db, permission_id)

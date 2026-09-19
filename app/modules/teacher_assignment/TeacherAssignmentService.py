@@ -3,7 +3,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ConflictException, NotFoundException
+from app.core.exceptions import BadRequestException, ConflictException, NotFoundException
 from app.core.unit_of_work import UnitOfWork
 from app.modules.teacher_assignment.Contracts.ITeacherAssignmentService import ITeacherAssignmentService
 from app.modules.teacher_assignment.Contracts.ITeacherAssignmentRepository import ITeacherAssignmentRepository
@@ -22,7 +22,18 @@ class TeacherAssignmentService(ITeacherAssignmentService):
         assignments = self._repo.get_by_teacher(db, teacher_id)
         return [TeacherAssignmentMapper.to_response(a) for a in assignments]
 
+    def _assert_curriculum(self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID) -> None:
+        """Triple must exist in program_semester_subjects mapping (curriculum)."""
+        from app.modules.program_semester_subject.ProgramSemesterSubjectRepository import ProgramSemesterSubjectRepository
+
+        mapping = ProgramSemesterSubjectRepository().get_by_triple(db, program_id, semester_id, subject_id)
+        if not mapping:
+            raise BadRequestException("Subject is not part of this program and semester. Map it in the program curriculum first.")
+
     def assign(self, db: Session, payload: TeacherAssignmentCreateRequestDto) -> TeacherAssignmentResponseDto:
+        # Deleted = gone: only active rows block. Partial unique index allows
+        # reusing the same combination as a soft-deleted row via fresh INSERT.
+        self._assert_curriculum(db, payload.program_id, payload.semester_id, payload.subject_id)
         existing = self._repo.get_by_teacher_program_semester_subject(
             db, payload.teacher_id, payload.program_id, payload.semester_id, payload.subject_id
         )
@@ -41,6 +52,7 @@ class TeacherAssignmentService(ITeacherAssignmentService):
         results = []
         with UnitOfWork(db) as uow:
             for program_id, semester_id, subject_id in program_semester_subject_ids:
+                self._assert_curriculum(db, program_id, semester_id, subject_id)
                 existing = self._repo.get_by_teacher_program_semester_subject(db, teacher_id, program_id, semester_id, subject_id)
                 if existing:
                     continue

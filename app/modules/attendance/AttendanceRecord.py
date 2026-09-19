@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Date, Time, Float, ForeignKey, UniqueConstraint, Boolean
+from sqlalchemy import Column, String, Date, Time, Float, ForeignKey, Index, text, Boolean
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -9,7 +9,14 @@ from app.core.base_entity import BaseEntity
 class AttendanceRecord(BaseEntity):
     __tablename__ = "attendance_records"
     __table_args__ = (
-        UniqueConstraint("user_id", "date", "subject_id", name="uq_attendance_user_date_subject"),
+        Index(
+            "uq_attendance_user_date_subject_active",
+            "user_id",
+            "date",
+            "subject_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
         {"schema": "attendance"},
     )
 

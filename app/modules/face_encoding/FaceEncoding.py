@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, ForeignKey, ARRAY, Float
+from sqlalchemy import Column, Integer, ForeignKey, ARRAY, Float, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 
@@ -26,5 +26,7 @@ class FaceEncoding(BaseEntity):
     detection_score = Column(Float, nullable=True)
 
     image_count = Column(Integer, nullable=False, default=1)
+
+    pose_label = Column(String(20), nullable=True, index=True)
 
     user = relationship("User")

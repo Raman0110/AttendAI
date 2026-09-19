@@ -27,6 +27,17 @@ class AuthRepository(BaseRepository[User], IAuthRepository):
             .first()
         )
 
+    def get_by_phone_number(self, db: Session, phone_number: str) -> Optional[User]:
+        """Active-only phone lookup. Deleted = gone, reuse allowed via partial index."""
+        phone = (phone_number or "").strip()
+        if not phone:
+            return None
+        return (
+            db.query(User)
+            .filter(User.phone_number == phone, User.is_deleted == False)
+            .first()
+        )
+
     def get_active_users(self, db: Session) -> List[User]:
         return (
             db.query(User)

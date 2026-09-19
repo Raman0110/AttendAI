@@ -33,6 +33,7 @@ class SemesterService(ISemesterService):
         return SemesterMapper.to_response(semester)
 
     def create(self, db: Session, payload: SemesterCreateRequestDto) -> SemesterResponseDto:
+        # Deleted = gone: only active rows block. Partial index allows reuse via fresh INSERT.
         if self._repo.get_by_code(db, payload.code):
             raise ConflictException(f"Semester with code '{payload.code}' already exists")
 
@@ -64,4 +65,6 @@ class SemesterService(ISemesterService):
             raise NotFoundException(f"Semester with id {semester_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, semester)
+            from app.core.cascade import cascade_on_semester_delete
+            cascade_on_semester_delete(db, semester_id)
             uow.commit()

@@ -14,6 +14,7 @@ class FaceEncodingResponseDto(BaseModel):
     detection_box: Optional[List[float]] = None
     detection_score: Optional[float] = None
     image_count: int
+    pose_label: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 

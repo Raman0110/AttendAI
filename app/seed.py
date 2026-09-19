@@ -1,4 +1,5 @@
 import logging
+import os
 
 from sqlalchemy.orm import Session
 
@@ -22,9 +23,9 @@ DEFAULT_ROLES = [
 ]
 
 DEFAULT_ADMIN = {
-    "username": "admin",
-    "email": "admin@attendai.com",
-    "password": "admin123",
+    "username": os.getenv("SEED_ADMIN_USERNAME", "admin"),
+    "email": os.getenv("SEED_ADMIN_EMAIL", "admin@attendai.com"),
+    "password": os.getenv("SEED_ADMIN_PASSWORD", "admin123"),
     "full_name": "System Admin",
 }
 
@@ -225,6 +226,31 @@ def seed_email_templates(db: Session) -> None:
             "body": (
                 "Dear {full_name},\n\n"
                 "This is a notice from {institution}.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+        {
+            "name": "Leave Request (default)",
+            "template_type": "leave_request",
+            "subject": "Leave Request — {student_name} ({leave_type})",
+            "body": (
+                "Dear Teacher,\n\n"
+                "{student_name} ({username}) has requested {leave_type} leave "
+                "from {start_date} to {end_date}.\n\n"
+                "Reason: {reason}\n\n"
+                "Please review it in {institution} under Leave Requests.\n\n"
+                "Regards,\n{institution}"
+            ),
+        },
+        {
+            "name": "Leave Review (default)",
+            "template_type": "leave_review",
+            "subject": "Leave {status} — {start_date} to {end_date}",
+            "body": (
+                "Dear {student_name},\n\n"
+                "Your {leave_type} leave from {start_date} to {end_date} "
+                "was {status} by {reviewer_name}.\n\n"
+                "Remarks: {remarks}\n\n"
                 "Regards,\n{institution}"
             ),
         },

@@ -15,7 +15,7 @@ class AppSettings(BaseSettings):
     )
 
     # Database
-    DATABASE_URL: str = "postgresql://postgres:P%40ssw0rd@localhost:5433/attendai"
+    DATABASE_URL: str = "postgresql://postgres:P%40ssw0rd@localhost:5432/attendai"
     SQL_ECHO: bool = False
 
     # App
@@ -39,13 +39,23 @@ class AppSettings(BaseSettings):
     # Attendance
     ATTENDANCE_LATE_CUTOFF: str = "09:00"
 
+    # RabbitMQ (async email queue)
+    RABBITMQ_URL: str = Field(
+        default="amqp://guest:guest@localhost:5672/",
+        description="RabbitMQ broker URL for async email queue",
+    )
+    EMAIL_WORKER_EMBEDDED: bool = Field(
+        default=True,
+        description="Run the email consumer inside the backend process (false = use start_email_worker.bat)",
+    )
+
     # Password hashing
     PASSWORD_HASH_ROUNDS: int = 12
 
     # CORS
     CORS_ALLOW_CREDENTIALS: bool = True
-    CORS_ALLOW_METHODS: list[str] = Field(default_factory=lambda: ["*"])
-    CORS_ALLOW_HEADERS: list[str] = Field(default_factory=lambda: ["*"])
+    CORS_ALLOW_METHODS: list[str] = Field(default_factory=lambda: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"])
+    CORS_ALLOW_HEADERS: list[str] = Field(default_factory=lambda: ["Authorization", "Content-Type", "X-Requested-With"])
 
     @field_validator("DEBUG", mode="before")
     @classmethod
@@ -63,9 +73,16 @@ class AppSettings(BaseSettings):
     @classmethod
     def validate_secret_key(cls, v: str) -> str:
         """Ensure SECRET_KEY is not the default in production."""
-        if v == "your-super-secret-key-change-in-production-please-use-environment-variable":
-            # In production, you might want to raise a warning or error
-            pass
+        default_secrets = {
+            "your-super-secret-key-change-in-production-please-use-environment-variable",
+            "81bbea4f-0e61-4b55-bf9f-c6b9799e13c4779c0dd7-afce-4da7-8c7e-02416b364ad9",
+        }
+        if v in default_secrets:
+            import os
+            # Allow default only when DEBUG is explicitly true via env; otherwise warn
+            debug_env = os.getenv("DEBUG", "true").strip().lower()
+            if debug_env in {"0", "false", "no", "off", "production", "prod"}:
+                raise ValueError("SECRET_KEY must be changed in production! Set a strong SECRET_KEY env variable.")
         return v
 
     @field_validator("ALLOWED_ORIGINS", mode="before")

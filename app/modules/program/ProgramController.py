@@ -8,7 +8,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_active_user, get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -83,7 +83,7 @@ def get_by_id(
 def create(
     payload: ProgramCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         program = service.create(db, payload)
@@ -98,7 +98,7 @@ def update(
     program_id: UUID,
     payload: ProgramUpdateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         program = service.update(db, program_id, payload)
@@ -112,7 +112,7 @@ def update(
 def delete(
     program_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.delete(db, program_id)

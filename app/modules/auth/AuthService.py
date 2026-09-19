@@ -70,11 +70,17 @@ class AuthService(IAuthService):
         db.expire(user, ["roles"])
 
     def register(self, db: Session, payload: UserCreateRequestDto) -> UserResponseDto:
+        # Deleted = gone: only active rows block. Partial unique indexes allow
+        # fresh INSERT reusing username/email/phone of a soft-deleted row.
         if self._repo.get_by_username(db, payload.username):
             raise ConflictException(f"Username '{payload.username}' already exists")
 
         if self._repo.get_by_email(db, str(payload.email)):
             raise ConflictException(f"Email '{payload.email}' already exists")
+
+        phone = (payload.phone_number or "").strip() or None
+        if phone and self._repo.get_by_phone_number(db, phone):
+            raise ConflictException("Phone number already exists")
 
         role = self.resolve_role(db, payload.role)
 
@@ -88,7 +94,7 @@ class AuthService(IAuthService):
             is_active=True,
             program_id=payload.program_id,
             semester_id=payload.semester_id,
-            phone_number=payload.phone_number,
+            phone_number=phone,
             parent_number=payload.parent_number,
             parent_email=str(payload.parent_email) if payload.parent_email else None,
         )
@@ -98,14 +104,18 @@ class AuthService(IAuthService):
             self.assign_role(db, user, role)
             uow.commit()
 
+        # Pure async welcome email: queued for the worker, never blocks registration.
         try:
-            self._send_welcome_email(db, user, payload.password)
+            self._queue_welcome_email(db, user, payload.password)
         except Exception as ex:
-            logger.error(f"[register] welcome email failed for {user.username}: {ex}")
+            logger.error(f"[register] welcome email queue failed for {user.username}: {ex}")
 
         return AuthMapper.to_user_response(user)
 
-    def _send_welcome_email(self, db: Session, user: User, plain_password: str) -> None:
+    def _queue_welcome_email(self, db: Session, user: User, plain_password: str) -> None:
+        from app.modules.email_template.EmailTemplateService import EmailTemplateService
+        from app.modules.email_template.EmailTasks import send_email_background
+
         email = getattr(user, "email", None)
         if not email:
             return
@@ -124,8 +134,8 @@ class AuthService(IAuthService):
             "Please log in and consider changing your password.\n\n"
             "Regards,\n{institution}"
         )
-        from app.modules.email_template.EmailTemplateService import EmailTemplateService
-        EmailTemplateService().send_typed(db, "welcome", str(email), context, fallback_subject, fallback_body)
+        subject, body = EmailTemplateService().render_typed(db, "welcome", context, fallback_subject, fallback_body)
+        send_email_background(str(email), subject, body, kind="welcome")
 
     def login(self, db: Session, payload: UserLoginRequestDto) -> TokenResponseDto:
         user = self._repo.get_by_username(db, payload.username)
@@ -188,10 +198,10 @@ class AuthService(IAuthService):
         if not user or user.is_deleted or not user.is_active:
             raise UnauthorizedException("User not found or inactive.")
 
-        # Check enrollment count >=3 (5 angles ideal)
+        # Require all 5 angles (strict 5 unique poses) for face login
         encs = FER().get_by_user(db, matched_user_id)
-        if len(encs) < 3:
-            raise UnauthorizedException("Face encoding incomplete — need at least 3 samples. Contact admin.")
+        if len(encs) < 5:
+            raise UnauthorizedException("Face enrollment incomplete — need all 5 angles (front, left, right, up, down). Contact admin.")
 
         # Success: clear rate limit for this IP
         if client_ip and client_ip in _face_login_attempts:

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import UUID
 from typing import Optional
 
@@ -14,7 +14,7 @@ settings = get_settings()
 
 def generate_salt() -> str:
     """Generate a random bcrypt salt string (e.g. `$2b$12$<22-char-salt>`) for explicit per-user salting."""
-    return bcrypt.gensalt(rounds=12).decode("utf-8")
+    return bcrypt.gensalt(rounds=settings.PASSWORD_HASH_ROUNDS).decode("utf-8")
 
 
 def hash_password(password: str, salt: Optional[str] = None) -> str:
@@ -31,7 +31,7 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(user_id: UUID, username: str, role: str) -> str:
-    expire = datetime.utcnow() + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
+    expire = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode = {
         "sub": str(user_id),
         "username": username,

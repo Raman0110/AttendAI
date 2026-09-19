@@ -38,7 +38,7 @@ def create_leave(
 ):
     try:
         result = service.create(db, current_user, payload)
-        _audit(request, background_tasks, current_user, "CREATE", "leave", getattr(result[0], 'id', None) if result else None, None, {"subject_ids": [str(s) for s in payload.subject_ids], "type": payload.leave_type, "dates": f"{payload.start_date} to {payload.end_date}"})
+        _audit(request, background_tasks, current_user, "CREATE", "leave", getattr(result[0], 'id', None) if result else None, None, {"type": payload.leave_type, "dates": f"{payload.start_date} to {payload.end_date}"})
         return ResponseHandler.created(data=result, message="Leave request submitted")
     except Exception as ex:
         logger.error(f"[create_leave] {ex}")

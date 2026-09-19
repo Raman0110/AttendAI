@@ -27,6 +27,7 @@ class PermissionService:
         return PermissionMapper.to_response(permission)
 
     def create(self, db: Session, payload: PermissionCreateRequestDto) -> PermissionResponseDto:
+        # Deleted = gone: only active rows block.
         if self._repo.get_by_name(db, payload.name):
             raise ConflictException(f"Permission '{payload.name}' already exists")
         permission = PermissionMapper.to_entity(payload)
@@ -55,4 +56,6 @@ class PermissionService:
             raise NotFoundException(f"Permission with id {permission_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, permission)
+            from app.core.cascade import cascade_on_permission_delete
+            cascade_on_permission_delete(db, permission_id)
             uow.commit()

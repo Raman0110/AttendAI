@@ -90,6 +90,14 @@ class EmailTemplateService(IEmailTemplateService):
         self, db: Session, template_type: str, to_email: str,
         context: dict, fallback_subject: str, fallback_body: str,
     ) -> None:
+        subject, body = self.render_typed(db, template_type, context, fallback_subject, fallback_body)
+        EmailSettingService().send(db, to_email, subject, body)
+
+    def render_typed(
+        self, db: Session, template_type: str,
+        context: dict, fallback_subject: str, fallback_body: str,
+    ) -> Tuple[str, str]:
+        """Render (subject, body) without sending — used by the async email queue."""
         template = self._repo.get_active_by_type(db, template_type)
         if template is not None:
             subject = render_template(template.subject, context)
@@ -97,7 +105,24 @@ class EmailTemplateService(IEmailTemplateService):
         else:
             subject = render_template(fallback_subject, context)
             body = render_template(fallback_body, context)
-        EmailSettingService().send(db, to_email, subject, body)
+        return subject, body
+
+    def build_user_context(self, db: Session, user: User) -> dict:
+        """Per-recipient template context (shared by sync send and async publish)."""
+        from app.modules.program.ProgramRepository import ProgramRepository
+        from app.modules.semester.SemesterRepository import SemesterRepository
+        return {
+            "full_name": cast(Optional[str], user.full_name) or cast(str, user.username),
+            "username": user.username,
+            "email": user.email,
+            "program_name": (lambda p: cast(Optional[str], p.name) if p is not None else None)(
+                ProgramRepository().get_by_id(db, cast(UUID, user.program_id)) if user.program_id else None
+            ),
+            "semester_name": (lambda s: cast(Optional[str], s.name) if s is not None else None)(
+                SemesterRepository().get_by_id(db, cast(UUID, user.semester_id)) if user.semester_id else None
+            ),
+            "institution": "AttendAI",
+        }
 
     def send(self, db: Session, payload: SendEmailRequestDto) -> SendEmailResultDto:
         template = self._repo.get_by_id(db, payload.template_id)
@@ -134,10 +159,27 @@ class EmailTemplateService(IEmailTemplateService):
             result.sent = 0
             result.skipped = skipped + [f"{u.username}: no email — in-app only" for u in inapp_recipients if u not in recipients]
             return result
-        result = self._send_all(db, recipients, payload.subject, payload.body)
-        # Merge skipped (email ineligible) with any invalid-address skipped added inside _send_all
-        existing_skipped = getattr(result, 'skipped', None) or []
-        result.skipped = (skipped or []) + (existing_skipped or [])
+        # Pure async: render per-recipient content now (fast, local DB) and queue
+        # delivery. The worker sends via SMTP; the response never waits for it.
+        from app.modules.email_template.EmailTasks import publish_many_background
+        messages = []
+        for user in recipients:
+            to_email = cast(Optional[str], user.email)
+            if not to_email:
+                continue
+            context = self.build_user_context(db, user)
+            subject_rendered = render_template(payload.subject, context)
+            body_rendered = render_template(payload.body, context)
+            messages.append((to_email, subject_rendered, body_rendered, "notice"))
+        queued_via = publish_many_background(messages) if messages else "queued"
+        logger.info(f"[send_notice] queued {len(messages)} email(s) via {queued_via}")
+        result = SendEmailResultDto(
+            recipients=len(recipients),
+            sent=len(messages),
+            failed=0,
+            errors=[],
+            skipped=(skipped or []),
+        )
         return result
 
     def _send_all(self, db: Session, recipients: List[User], subject: str, body: str) -> SendEmailResultDto:

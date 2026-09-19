@@ -4,7 +4,6 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 class LeaveCreateRequestDto(BaseModel):
-    subject_ids: list[UUID]
     start_date: date
     end_date: date
     leave_type: str = Field(pattern="^(sick|casual)$")
@@ -20,7 +19,7 @@ class LeaveResponseDto(BaseModel):
     student_name: Optional[str] = None
     program_id: UUID
     semester_id: UUID
-    subject_id: UUID
+    subject_id: Optional[UUID] = None
     subject_name: Optional[str] = None
     start_date: date
     end_date: date

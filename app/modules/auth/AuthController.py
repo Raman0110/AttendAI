@@ -9,7 +9,7 @@ from app.modules.audit.AuditService import AuditService
 
 from app.core.database import get_db
 from app.core.unit_of_work import UnitOfWork
-from app.core.dependencies import get_current_user as get_current_user_dep, get_current_active_user, require_role
+from app.core.dependencies import get_current_user as get_current_user_dep, get_current_active_user, get_current_admin_user, require_role
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -156,7 +156,7 @@ def get_all_users(
     limit: int = Query(10, ge=1, le=100),
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_role(["admin", "teacher"])),
 ):
     try:
         users = service._repo.get_all(db, skip=skip, limit=limit, search=search) if search else service._repo.get_all(db, skip=skip, limit=limit)
@@ -177,7 +177,7 @@ def get_all_users(
 def count_users(
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_role(["admin", "teacher"])),
 ):
     try:
         total = service._repo.count(db, search=search)
@@ -191,7 +191,7 @@ def count_users(
 def get_user_by_id(
     user_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(require_role(["admin", "teacher"])),
 ):
     try:
         user = service._repo.get_by_id(db, user_id)
@@ -210,7 +210,7 @@ def update_user(
     request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         user = service._repo.get_by_id(db, user_id)
@@ -225,9 +225,23 @@ def update_user(
             existing = service._repo.get_by_email(db, str(payload.email))
             if existing and existing.id != user.id:
                 return ResponseHandler.bad_request(message="Email already taken")
+        if payload.phone_number:
+            phone = payload.phone_number.strip()
+            if phone:
+                existing = service._repo.get_by_phone_number(db, phone)
+                if existing and existing.id != user.id:
+                    return ResponseHandler.bad_request(message="Phone number already taken")
 
         before = {"username": user.username, "email": user.email, "full_name": user.full_name, "is_active": user.is_active}
         user = AuthMapper.apply_update(user, payload)
+        # Determine final role after update (payload role or existing)
+        check_role = payload.role.lower() if payload.role else (user.role or "").lower() if user.role else ""
+        if check_role == "student":
+            # For student, parent contact is mandatory - check final user fields after apply_update
+            if not user.parent_number or not str(user.parent_number).strip():
+                return ResponseHandler.bad_request(message="Parent phone number is required for student role")
+            if not user.parent_email or not str(user.parent_email).strip():
+                return ResponseHandler.bad_request(message="Parent email is required for student role")
         if payload.role:
             role = service.resolve_role(db, payload.role)
             service.replace_role(db, user, role)
@@ -248,7 +262,7 @@ def delete_user(
     request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         user = service._repo.get_by_id(db, user_id)
@@ -260,6 +274,8 @@ def delete_user(
         before = {"username": user.username, "email": user.email}
         with UnitOfWork(db) as uow:
             service._repo.soft_delete(db, user)
+            from app.core.cascade import cascade_on_user_delete
+            cascade_on_user_delete(db, user_id)
             uow.commit()
         _audit(request, background_tasks, current_user.id, current_user.username, "DELETE", "user", user_id, before, None)
         return ResponseHandler.deleted(message="User deleted successfully")
@@ -272,7 +288,7 @@ def delete_user(
 def get_all_roles(
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         roles = role_service.get_all(db, search=search)
@@ -286,7 +302,7 @@ def get_all_roles(
 def count_roles(
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         total = role_service._repo.count(db, search=search)
@@ -300,7 +316,7 @@ def count_roles(
 def get_role_by_id(
     role_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         role = role_service.get_by_id(db, role_id)
@@ -314,7 +330,7 @@ def get_role_by_id(
 def create_role(
     payload: RoleCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         role = role_service.create(db, payload)
@@ -329,7 +345,7 @@ def update_role(
     role_id: UUID,
     payload: RoleUpdateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         role = role_service.update(db, role_id, payload)
@@ -343,7 +359,7 @@ def update_role(
 def delete_role(
     role_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         role_service.delete(db, role_id)
@@ -357,7 +373,7 @@ def delete_role(
 def get_user_roles(
     user_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         user = service._repo.get_by_id(db, user_id)
@@ -375,7 +391,7 @@ def assign_role_to_user(
     user_id: UUID,
     payload: RoleCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         user = service._repo.get_by_id(db, user_id)
@@ -398,7 +414,7 @@ def remove_role_from_user(
     user_id: UUID,
     role_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         link = db.query(UserRole).filter(UserRole.user_id == user_id, UserRole.role_id == role_id, UserRole.is_deleted == False).first()

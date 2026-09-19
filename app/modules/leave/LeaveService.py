@@ -18,69 +18,106 @@ class LeaveService:
     def create(self, db: Session, student: User, payload: LeaveCreateRequestDto) -> List[LeaveResponseDto]:
         if payload.start_date > payload.end_date:
             raise BadRequestException("start_date must be <= end_date")
-        if not payload.subject_ids:
-            raise BadRequestException("At least one subject required")
-        results = []
-        for subj_id in payload.subject_ids:
-            # Check duplicate pending for same subject and overlapping dates?
-            leave = LeaveRequest(
-                student_id=student.id,
-                program_id=student.program_id,
-                semester_id=student.semester_id,
-                subject_id=subj_id,
-                start_date=payload.start_date,
-                end_date=payload.end_date,
-                leave_type=payload.leave_type,
-                reason=payload.reason,
-                status="pending"
+        if payload.start_date < date.today():
+            raise BadRequestException("Leave cannot start in the past")
+        if not student.program_id or not student.semester_id:
+            raise BadRequestException("Student is not enrolled in a program and semester")
+        # Block overlapping pending leave for the same student (day-based)
+        overlap = (
+            db.query(LeaveRequest)
+            .filter(
+                LeaveRequest.student_id == student.id,
+                LeaveRequest.status == "pending",
+                LeaveRequest.start_date <= payload.end_date,
+                LeaveRequest.end_date >= payload.start_date,
+                LeaveRequest.is_deleted == False,
             )
-            with UnitOfWork(db) as uow:
-                self._repo.add(db, leave)
-                uow.commit()
-            results.append(self._to_response(db, leave))
-        # Notify teachers assigned to this program/semester/subject (in-app + WS)
+            .first()
+        )
+        if overlap:
+            raise BadRequestException("You already have a pending leave covering these dates")
+        leave = LeaveRequest(
+            student_id=student.id,
+            program_id=student.program_id,
+            semester_id=student.semester_id,
+            subject_id=None,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            leave_type=payload.leave_type,
+            reason=payload.reason,
+            status="pending"
+        )
+        with UnitOfWork(db) as uow:
+            self._repo.add(db, leave)
+            uow.commit()
+        result = self._to_response(db, leave)
+        # Notify teachers assigned to this program+semester (any subject, in-app + email)
         try:
             from app.modules.notification.NotificationService import NotificationService
-            from app.modules.subject.SubjectRepository import SubjectRepository
-            subject_names = {}
-            for r in results:
-                subj = SubjectRepository().get_by_id(db, r.subject_id)
-                subject_names[r.subject_id] = subj.name if subj else str(r.subject_id)[:8]
-            # Find teachers for each subject's triple
-            for subj_id in payload.subject_ids:
-                teachers = db.query(TeacherAssignment).filter(
+            from app.modules.email_template.EmailTemplateService import EmailTemplateService
+            from app.modules.email_template.EmailTasks import send_email_background
+            teacher_ids = {
+                t.teacher_id for t in db.query(TeacherAssignment).filter(
                     TeacherAssignment.program_id == student.program_id,
                     TeacherAssignment.semester_id == student.semester_id,
-                    TeacherAssignment.subject_id == subj_id,
                     TeacherAssignment.is_deleted == False
                 ).all()
-                for t in teachers:
-                    try:
-                        NotificationService().create_for_user(
-                            db, t.teacher_id,
-                            f"Leave Request — {student.full_name or student.username} ({payload.leave_type})",
-                            f"{student.full_name or student.username} requested {payload.leave_type} leave for {subject_names.get(subj_id, 'subject')} {payload.start_date} to {payload.end_date}. Reason: {payload.reason or '-'}",
-                            "leave_request",
-                            "/leave-requests"
+            }
+            for teacher_id in teacher_ids:
+                try:
+                    NotificationService().create_for_user(
+                        db, teacher_id,
+                        f"Leave Request — {student.full_name or student.username} ({payload.leave_type})",
+                        f"{student.full_name or student.username} requested {payload.leave_type} leave {payload.start_date} to {payload.end_date}. Reason: {payload.reason or '-'}",
+                        "leave_request",
+                        "/leave-requests"
+                    )
+                except Exception:
+                    pass
+                try:
+                    teacher = db.query(User).filter(User.id == teacher_id, User.is_deleted == False).first()
+                    teacher_email = getattr(teacher, "email", None) if teacher else None
+                    if teacher_email:
+                        context = {
+                            "student_name": student.full_name or student.username,
+                            "username": student.username,
+                            "leave_type": payload.leave_type,
+                            "start_date": str(payload.start_date),
+                            "end_date": str(payload.end_date),
+                            "reason": payload.reason or "-",
+                            "institution": "AttendAI",
+                        }
+                        fallback_subject = "Leave Request — {student_name} ({leave_type})"
+                        fallback_body = (
+                            "Dear Teacher,\n\n"
+                            "{student_name} ({username}) has requested {leave_type} leave "
+                            "from {start_date} to {end_date}.\n\n"
+                            "Reason: {reason}\n\n"
+                            "Please review it in AttendAI under Leave Requests.\n\n"
+                            "Regards,\n{institution}"
                         )
-                    except Exception:
-                        pass
+                        subject, body = EmailTemplateService().render_typed(
+                            db, "leave_request", context, fallback_subject, fallback_body
+                        )
+                        send_email_background(str(teacher_email), subject, body, kind="leave_request")
+                except Exception:
+                    pass
         except Exception as ex:
             import logging
             logging.getLogger(__name__).warning(f"[leave notify teacher] failed: {ex}")
-        return results
+        return [result]
 
     def get_my(self, db: Session, student_id: UUID) -> List[LeaveResponseDto]:
         leaves = self._repo.get_by_student(db, student_id)
         return [self._to_response(db, l) for l in leaves]
 
     def get_pending_for_teacher(self, db: Session, teacher_id: UUID) -> List[LeaveResponseDto]:
-        # Get teacher assignments
+        # Teacher sees day-leaves of students in programs/semesters they teach (any subject)
         assignments = db.query(TeacherAssignment).filter(TeacherAssignment.teacher_id == teacher_id, TeacherAssignment.is_deleted == False).all()
         if not assignments:
             return []
-        triples = set((a.program_id, a.semester_id, a.subject_id) for a in assignments)
-        leaves = self._repo.get_pending_for_teacher_filtered(db, teacher_id, list(triples))
+        pairs = set((a.program_id, a.semester_id) for a in assignments)
+        leaves = self._repo.get_pending_for_teacher_filtered(db, teacher_id, list(pairs))
         return [self._to_response(db, l) for l in leaves]
 
     def get_history_for_teacher(self, db: Session, teacher_id: UUID, status: Optional[str] = None, skip: int = 0, limit: int = 100) -> List[LeaveResponseDto]:
@@ -95,16 +132,15 @@ class LeaveService:
             raise BadRequestException("Already reviewed")
         if payload.status == "rejected" and not (payload.remarks and payload.remarks.strip()):
             raise BadRequestException("Rejection requires remarks")
-        # Verify teacher teaches this subject
+        # Verify teacher teaches this student's program+semester (any subject, day-based leave)
         assignment = db.query(TeacherAssignment).filter(
             TeacherAssignment.teacher_id == teacher_id,
             TeacherAssignment.program_id == leave.program_id,
             TeacherAssignment.semester_id == leave.semester_id,
-            TeacherAssignment.subject_id == leave.subject_id,
             TeacherAssignment.is_deleted == False
         ).first()
         if not assignment:
-            raise BadRequestException("You are not assigned to this subject")
+            raise BadRequestException("You are not assigned to this student's program and semester")
         leave.status = payload.status
         leave.reviewed_by = teacher_id
         leave.reviewed_at = date.today()
@@ -112,12 +148,11 @@ class LeaveService:
         with UnitOfWork(db) as uow:
             self._repo.update(db, leave)
             uow.commit()
-        # If approved, mark existing attendance in range as excused (if any)
+        # If approved, mark student's attendance in range as excused (all subjects, whole days)
         if leave.status == "approved":
             from app.modules.attendance.AttendanceRecord import AttendanceRecord
             records = db.query(AttendanceRecord).filter(
                 AttendanceRecord.user_id == leave.student_id,
-                AttendanceRecord.subject_id == leave.subject_id,
                 AttendanceRecord.date >= leave.start_date,
                 AttendanceRecord.date <= leave.end_date,
                 AttendanceRecord.is_deleted == False
@@ -125,19 +160,47 @@ class LeaveService:
             for r in records:
                 r.is_excused = True
             db.commit()
-        # Notify student of review result
+        # Notify student of review result (in-app + email)
         try:
             from app.modules.notification.NotificationService import NotificationService
+            from app.modules.email_template.EmailTemplateService import EmailTemplateService
+            from app.modules.email_template.EmailTasks import send_email_background
             from app.modules.auth.User import User as _U
             reviewer = db.query(_U).filter(_U.id == teacher_id).first()
             reviewer_name = reviewer.full_name if reviewer and reviewer.full_name else str(teacher_id)[:8]
             stu = db.query(User).filter(User.id == leave.student_id).first()
-            subj_name = leave.subject.name if leave.subject else str(leave.subject_id)[:8]
-            notif_title = f"Leave {payload.status.title()} — {subj_name}"
-            notif_body = f"Your {leave.leave_type} leave {leave.start_date} to {leave.end_date} for {subj_name} was {payload.status} by {reviewer_name}."
+            notif_title = f"Leave {payload.status.title()} — {leave.start_date} to {leave.end_date}"
+            notif_body = f"Your {leave.leave_type} leave {leave.start_date} to {leave.end_date} was {payload.status} by {reviewer_name}."
             if payload.remarks:
                 notif_body += f" Remarks: {payload.remarks}"
             NotificationService().create_for_user(db, leave.student_id, notif_title, notif_body, f"leave_{payload.status}", "/my-leaves")
+            try:
+                student_email = getattr(stu, "email", None) if stu else None
+                if student_email:
+                    context = {
+                        "student_name": (stu.full_name or stu.username) if stu else "",
+                        "leave_type": leave.leave_type,
+                        "start_date": str(leave.start_date),
+                        "end_date": str(leave.end_date),
+                        "status": payload.status,
+                        "reviewer_name": reviewer_name,
+                        "remarks": payload.remarks or "-",
+                        "institution": "AttendAI",
+                    }
+                    fallback_subject = "Leave {status} — {start_date} to {end_date}"
+                    fallback_body = (
+                        "Dear {student_name},\n\n"
+                        "Your {leave_type} leave from {start_date} to {end_date} "
+                        "was {status} by {reviewer_name}.\n\n"
+                        "Remarks: {remarks}\n\n"
+                        "Regards,\n{institution}"
+                    )
+                    subject, body = EmailTemplateService().render_typed(
+                        db, "leave_review", context, fallback_subject, fallback_body
+                    )
+                    send_email_background(str(student_email), subject, body, kind="leave_review")
+            except Exception:
+                pass
         except Exception as ex:
             import logging
             logging.getLogger(__name__).warning(f"[leave notify student] failed: {ex}")
@@ -164,5 +227,5 @@ class LeaveService:
             created_at=leave.created_at
         )
 
-    def is_excused(self, db: Session, student_id: UUID, subject_id: UUID, d: date) -> bool:
-        return self._repo.get_approved_for_student_subject_date(db, student_id, subject_id, d) is not None
+    def is_excused(self, db: Session, student_id: UUID, d: date, subject_id: UUID | None = None) -> bool:
+        return self._repo.get_approved_for_student_date(db, student_id, d) is not None

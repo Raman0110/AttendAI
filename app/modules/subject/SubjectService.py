@@ -58,4 +58,6 @@ class SubjectService(ISubjectService):
             raise NotFoundException(f"Subject with id {id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, entity)
+            from app.core.cascade import cascade_on_subject_delete
+            cascade_on_subject_delete(db, id)
             uow.commit()

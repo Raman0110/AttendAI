@@ -472,16 +472,16 @@ class AttendanceService(IAttendanceService):
             if scan_status == "late":
                 status = "late"
         logger.info(f"[create] final status={status}")
+        # Deleted = gone: fresh INSERT allowed via partial unique index.
         record = AttendanceMapper.to_entity(payload)
         setattr(record, "status", status)
-        # Check if approved leave exists for this date/subject -> mark excused (exclude from at-risk)
+        # Check if approved day-leave exists for this date -> mark excused (exclude from at-risk)
         is_excused = False
         if status == "absent":
             try:
                 from app.modules.leave.LeaveRequest import LeaveRequest
                 excused = db.query(LeaveRequest).filter(
                     LeaveRequest.student_id == payload.user_id,
-                    LeaveRequest.subject_id == payload.subject_id,
                     LeaveRequest.start_date <= payload.date,
                     LeaveRequest.end_date >= payload.date,
                     LeaveRequest.status == "approved",
@@ -578,8 +578,10 @@ class AttendanceService(IAttendanceService):
                         "Regards,\nAttendAI"
                     )
                     from app.modules.email_template.EmailTemplateService import EmailTemplateService
-                    EmailTemplateService().send_typed(db, status, parent_email, context, fallback_subject, fallback_body)
-                    logger.info(f"[notify_parent] {status} email sent to {parent_email} for {student_name_mail}")
+                    from app.modules.email_template.EmailTasks import send_email_background
+                    subject, body = EmailTemplateService().render_typed(db, status, context, fallback_subject, fallback_body)
+                    send_email_background(parent_email, subject, body, kind=status)
+                    logger.info(f"[notify_parent] {status} email queued to {parent_email} for {student_name_mail}")
         except Exception as ex:
             logger.error(f"[notify_parent] failed to send {status} email for user {user_id}: {ex}")
             logger.exception(ex)
@@ -688,3 +690,64 @@ class AttendanceService(IAttendanceService):
             total_class_days=total_days,
             students=student_summaries,
         )
+
+    def export_history_xlsx(self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID, start_date: date, end_date: date) -> bytes:
+        import io
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.utils import get_column_letter
+
+        summary = self.get_summary(db, program_id, semester_id, subject_id, start_date, end_date)
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Attendance History"
+
+        header_fill = PatternFill(start_color="4F46E5", end_color="4F46E5", fill_type="solid")
+        header_font = Font(color="FFFFFF", bold=True, size=10)
+        title_font = Font(color="4F46E5", bold=True, size=14)
+        thin_border = Border(left=Side(style='thin', color='CBD5E1'), right=Side(style='thin', color='CBD5E1'), top=Side(style='thin', color='CBD5E1'), bottom=Side(style='thin', color='CBD5E1'))
+
+        ws['A1'] = "AttendAI — Attendance History"
+        ws['A1'].font = title_font
+        ws['A2'] = f"Program: {summary.program_name or '—'} | Semester: {summary.semester_name or '—'} | Subject: {summary.subject_name or '—'} | Date: {summary.start_date} to {summary.end_date} | Class Days: {summary.total_class_days} | Generated {date.today().isoformat()}"
+        ws['A2'].font = Font(color="475569", size=9, italic=True)
+        ws.merge_cells('A2:G2')
+
+        headers = ["Student Name", "Student ID", "Total Days", "Present", "Late", "Absent", "Percentage %"]
+        for col, h in enumerate(headers, start=1):
+            c = ws.cell(row=4, column=col, value=h)
+            c.fill = header_fill
+            c.font = header_font
+            c.alignment = Alignment(horizontal='center', vertical='center')
+            c.border = thin_border
+
+        for r, stu in enumerate(summary.students, start=5):
+            row = [stu.user_name, str(stu.user_id), stu.total_days, stu.present_days, stu.late_days, stu.absent_days, stu.percentage]
+            for col, val in enumerate(row, start=1):
+                c = ws.cell(row=r, column=col, value=val)
+                c.border = thin_border
+                c.alignment = Alignment(horizontal='center', vertical='center')
+                if col == 7 and isinstance(val, (int, float)):
+                    if val < 50:
+                        c.fill = PatternFill(start_color="FEE2E2", end_color="FEE2E2", fill_type="solid")
+                    elif val < 75:
+                        c.fill = PatternFill(start_color="FEF3C7", end_color="FEF3C7", fill_type="solid")
+
+        for col in range(1, 8):
+            ws.column_dimensions[get_column_letter(col)].width = 16
+        ws.column_dimensions['A'].width = 24
+        ws.column_dimensions['B'].width = 20
+        ws.freeze_panes = 'A5'
+        ws.auto_filter.ref = f"A4:G{len(summary.students)+4}" if summary.students else "A4:G4"
+
+        # Summary row
+        if summary.students:
+            r = len(summary.students) + 6
+            ws[f'A{r}'] = f"Total Students: {len(summary.students)}"
+            ws[f'A{r}'].font = Font(bold=True, color="4F46E5")
+
+        buf = io.BytesIO()
+        wb.save(buf)
+        buf.seek(0)
+        return buf.getvalue()

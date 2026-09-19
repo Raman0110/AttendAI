@@ -29,6 +29,7 @@ class RoleService(IRoleService):
         return RoleMapper.to_response(role)
 
     def create(self, db: Session, payload: RoleCreateRequestDto) -> RoleResponseDto:
+        # Deleted = gone: only active rows block.
         if self._repo.get_by_name(db, payload.name):
             raise ConflictException(f"Role '{payload.name}' already exists")
 
@@ -60,4 +61,6 @@ class RoleService(IRoleService):
             raise NotFoundException(f"Role with id {role_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, role)
+            from app.core.cascade import cascade_on_role_delete
+            cascade_on_role_delete(db, role_id)
             uow.commit()

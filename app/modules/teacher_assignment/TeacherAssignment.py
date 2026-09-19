@@ -1,4 +1,4 @@
-from sqlalchemy import Column, ForeignKey, UniqueConstraint
+from sqlalchemy import Column, ForeignKey, Index, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from app.core.audit_entity import AuditEntity
@@ -7,7 +7,15 @@ from app.core.audit_entity import AuditEntity
 class TeacherAssignment(AuditEntity):
     __tablename__ = "teacher_assignments"
     __table_args__ = (
-        UniqueConstraint("teacher_id", "program_id", "semester_id", "subject_id", name="uq_teacher_program_semester_subject"),
+        Index(
+            "uq_teacher_program_semester_subject_active",
+            "teacher_id",
+            "program_id",
+            "semester_id",
+            "subject_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
         {"schema": "auth"},
     )
 

@@ -11,7 +11,7 @@ from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
-from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto
+from app.modules.face_encoding.Dtos.FaceEncodingRequestDto import FaceEncodingCreateRequestDto, FaceEncodingCreateFromImageRequestDto, FaceEncodingUpdateRequestDto, FaceGuidanceRequestDto, FaceGuidanceResponseDto
 from app.modules.face_encoding.Dtos.FaceEncodingResponseDto import FaceEncodingResponseDto
 from app.modules.face_encoding.FaceEncodingService import FaceEncodingService
 
@@ -60,6 +60,20 @@ def create(
         return ResponseHandler.created(data=encoding, message="Face encoding created successfully")
     except Exception as ex:
         logger.error(f"[create] Error: {ex}")
+        return ResponseHandler.bad_request(message=str(ex))
+
+
+@router.post("/guidance", response_model=ApiResponse[FaceGuidanceResponseDto])
+def guidance(
+    payload: FaceGuidanceRequestDto,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_admin_user),
+):
+    try:
+        result = service.guidance(db, payload)
+        return ResponseHandler.success(data=result, message="Guidance retrieved")
+    except Exception as ex:
+        logger.error(f"[guidance] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))
 
 

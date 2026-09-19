@@ -54,7 +54,7 @@ def send_notice(
 
         result = service.send_notice(db, payload)
         _audit(request, background_tasks, current_user, "SEND_NOTICE", "notice", None, None, {"subject": payload.subject, "recipients": str(payload.recipients.scope), "sent": result.sent})
-        return ResponseHandler.success(data=result, message=f"Notice sent to {result.sent} recipient(s)")
+        return ResponseHandler.success(data=result, message=f"Notice sent to {result.sent} recipient(s) (email queued)")
     except Exception as ex:
         logger.error(f"[send_notice] Error: {ex}")
         return ResponseHandler.bad_request(message=str(ex))

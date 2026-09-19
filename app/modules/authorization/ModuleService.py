@@ -27,6 +27,7 @@ class ModuleService:
         return ModuleMapper.to_response(module)
 
     def create(self, db: Session, payload: ModuleCreateRequestDto) -> ModuleResponseDto:
+        # Deleted = gone: only active rows block.
         if self._repo.get_by_name(db, payload.name):
             raise ConflictException(f"Module '{payload.name}' already exists")
         module = ModuleMapper.to_entity(payload)
@@ -55,4 +56,6 @@ class ModuleService:
             raise NotFoundException(f"Module with id {module_id} not found")
         with UnitOfWork(db) as uow:
             self._repo.soft_delete(db, module)
+            from app.core.cascade import cascade_on_module_delete
+            cascade_on_module_delete(db, module_id)
             uow.commit()

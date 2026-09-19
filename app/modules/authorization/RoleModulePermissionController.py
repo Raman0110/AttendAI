@@ -7,7 +7,7 @@ from app.shared.api_router import ApiRouter
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user
+from app.core.dependencies import get_current_admin_user
 from app.modules.auth.User import User
 from app.shared.api_response import ApiResponse
 from app.shared.response_handler import ResponseHandler
@@ -25,7 +25,7 @@ service = RoleModulePermissionService()
 def get_by_role(
     role_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         items = service.get_by_role(db, role_id)
@@ -39,7 +39,7 @@ def get_by_role(
 def get_by_id(
     rmp_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         item = service.get_by_id(db, rmp_id)
@@ -53,7 +53,7 @@ def get_by_id(
 def create(
     payload: RoleModulePermissionCreateRequestDto,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         item = service.create(db, payload)
@@ -67,7 +67,7 @@ def create(
 def delete(
     rmp_id: UUID,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user),
+    current_user: User = Depends(get_current_admin_user),
 ):
     try:
         service.delete(db, rmp_id)

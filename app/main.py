@@ -1,3 +1,6 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -19,6 +22,8 @@ from app.modules.authorization.ModulePermissionController import router as modul
 from app.modules.authorization.RoleModulePermissionController import router as role_module_permission_router
 from app.modules.teacher_assignment.TeacherAssignmentController import router as teacher_assignment_router
 from app.modules.program_semester.ProgramSemesterController import router as program_semester_router
+from app.modules.program_semester_subject.ProgramSemesterSubjectController import router as program_semester_subject_router
+from app.modules.program_semester_subject.ProgramSemesterSubjectController import program_router as program_subject_mappings_router
 from app.modules.class_session.ClassSessionController import router as class_session_router
 from app.modules.subject.SubjectController import router as subject_router
 from app.modules.email_setting.EmailSettingController import router as email_setting_router
@@ -34,25 +39,49 @@ from app.seed import seed
 
 settings = get_settings()
 
-app = FastAPI(
-    title=settings.APP_NAME,
-    version=settings.APP_VERSION,
-    description="AttendAI - Face Recognition Attendance System"
-)
 
-
-@app.on_event("startup")
-def on_startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     try:
         seed()
     except Exception as e:
-        import logging
         logging.getLogger(__name__).warning(f"Seed skipped: {e}")
     try:
-        FaceAnalyzer.get_instance().warmup()
+        # Run warmup in thread to avoid blocking the async event loop (model ~300MB)
+        await asyncio.to_thread(FaceAnalyzer.get_instance().warmup)
     except Exception as e:
-        import logging
         logging.getLogger(__name__).warning(f"Face model warmup failed: {e}")
+    # Embedded async email worker (EMAIL_WORKER_EMBEDDED=false to run it
+    # manually via start_email_worker.bat instead).
+    email_task = None
+    email_stop = None
+    if get_settings().EMAIL_WORKER_EMBEDDED:
+        try:
+            from app.workers.email_consumer import run_forever
+            email_stop = asyncio.Event()
+            email_task = asyncio.create_task(run_forever(email_stop))
+            logging.getLogger(__name__).info("Embedded email worker started")
+        except Exception as e:
+            logging.getLogger(__name__).warning(f"Embedded email worker disabled: {e}")
+    yield
+    if email_task is not None:
+        try:
+            if email_stop is not None:
+                email_stop.set()
+            email_task.cancel()
+            await email_task
+        except asyncio.CancelledError:
+            pass
+        except Exception as e:
+            logging.getLogger(__name__).warning(f"Embedded email worker stop: {e}")
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    description="AttendAI - Face Recognition Attendance System",
+    lifespan=lifespan,
+)
 
 
 @app.exception_handler(AppException)
@@ -83,6 +112,8 @@ app.include_router(module_permission_router)
 app.include_router(role_module_permission_router)
 app.include_router(teacher_assignment_router)
 app.include_router(program_semester_router)
+app.include_router(program_semester_subject_router)
+app.include_router(program_subject_mappings_router)
 app.include_router(class_session_router)
 app.include_router(subject_router)
 app.include_router(email_setting_router)
