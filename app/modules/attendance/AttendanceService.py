@@ -432,7 +432,45 @@ class AttendanceService(IAttendanceService):
             uow.commit()
         return AttendanceMapper.to_response(record)
 
-    def create(self, db: Session, payload: AttendanceCreateRequestDto) -> AttendanceResponseDto:
+    def ensure_session_for_date(
+        self, db: Session, program_id: UUID, semester_id: UUID, subject_id: UUID,
+        session_date: date, teacher_id: UUID,
+    ) -> None:
+        """Shared diary page per class-day: manual and capture flows reuse one session.
+
+        If a session already exists for (program, semester, subject, date) — from
+        capture or an earlier manual mark — leave it untouched. Otherwise validate
+        the curriculum triple and insert a completed marker session so total class
+        days count the date immediately.
+        """
+        existing = self._session_repo.get_by_program_semester_subject_date(
+            db, program_id, semester_id, subject_id, session_date,
+        )
+        if existing is not None:
+            return
+        from app.modules.program_semester_subject.ProgramSemesterSubjectRepository import ProgramSemesterSubjectRepository
+
+        mapping = ProgramSemesterSubjectRepository().get_by_triple(db, program_id, semester_id, subject_id)
+        if not mapping:
+            raise BadRequestException("Subject is not part of this program and semester. Map it in the program curriculum first.")
+        from app.modules.class_session.ClassSession import ClassSession
+
+        now = datetime.now()
+        marker = ClassSession(
+            program_id=program_id,
+            semester_id=semester_id,
+            subject_id=subject_id,
+            teacher_id=teacher_id,
+            date=session_date,
+            topic=None,
+            started_at=now,
+            ended_at=now,
+        )
+        with UnitOfWork(db) as uow:
+            self._session_repo.add(db, marker)
+            uow.commit()
+
+    def create(self, db: Session, payload: AttendanceCreateRequestDto, marked_by: Optional[UUID] = None) -> AttendanceResponseDto:
         # Block if holiday for that program/date
         prog_for_check = getattr(payload, "program_id", None)
         if prog_for_check is None:
@@ -472,6 +510,19 @@ class AttendanceService(IAttendanceService):
             if scan_status == "late":
                 status = "late"
         logger.info(f"[create] final status={status}")
+        # Shared session: manual mark creates the class-day page if capture didn't.
+        # Program/semester fall back to the student's enrollment when not provided.
+        try:
+            stu_for_session = self._auth_repo.get_by_id(db, payload.user_id)
+        except Exception:
+            stu_for_session = None
+        sess_program = payload.program_id or (getattr(stu_for_session, "program_id", None) if stu_for_session else None)
+        sess_semester = payload.semester_id or (getattr(stu_for_session, "semester_id", None) if stu_for_session else None)
+        if sess_program is not None and sess_semester is not None and marked_by is not None:
+            self.ensure_session_for_date(
+                db, cast(UUID, sess_program), cast(UUID, sess_semester),
+                payload.subject_id, payload.date, marked_by,
+            )
         # Deleted = gone: fresh INSERT allowed via partial unique index.
         record = AttendanceMapper.to_entity(payload)
         setattr(record, "status", status)

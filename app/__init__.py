@@ -13,6 +13,7 @@ from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
 from app.modules.program_semester.ProgramSemester import ProgramSemester
 from app.modules.program_semester_subject.ProgramSemesterSubject import ProgramSemesterSubject
 from app.modules.class_session.ClassSession import ClassSession
+from app.modules.class_schedule.ClassScheduleSlot import ClassScheduleSlot
 from app.modules.subject.Subject import Subject
 from app.modules.leave.LeaveRequest import LeaveRequest
 from app.modules.holiday.Holiday import Holiday

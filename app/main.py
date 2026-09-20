@@ -25,6 +25,7 @@ from app.modules.program_semester.ProgramSemesterController import router as pro
 from app.modules.program_semester_subject.ProgramSemesterSubjectController import router as program_semester_subject_router
 from app.modules.program_semester_subject.ProgramSemesterSubjectController import program_router as program_subject_mappings_router
 from app.modules.class_session.ClassSessionController import router as class_session_router
+from app.modules.class_schedule.ScheduleController import router as schedule_router
 from app.modules.subject.SubjectController import router as subject_router
 from app.modules.email_setting.EmailSettingController import router as email_setting_router
 from app.modules.email_template.EmailTemplateController import router as email_template_router
@@ -115,6 +116,7 @@ app.include_router(program_semester_router)
 app.include_router(program_semester_subject_router)
 app.include_router(program_subject_mappings_router)
 app.include_router(class_session_router)
+app.include_router(schedule_router)
 app.include_router(subject_router)
 app.include_router(email_setting_router)
 app.include_router(email_template_router)

@@ -251,7 +251,7 @@ def mark_attendance(
     current_user: User = Depends(require_role(["teacher"])),
 ):
     try:
-        record = service.create(db, payload)
+        record = service.create(db, payload, marked_by=current_user.id)
         _audit(request, background_tasks, current_user, "CREATE", "attendance", getattr(record, 'id', None), None, {"user_id": str(payload.user_id), "subject_id": str(payload.subject_id), "date": str(payload.date), "status": payload.status})
         return ResponseHandler.created(data=record, message="Attendance marked successfully")
     except Exception as ex:
@@ -268,7 +268,7 @@ def create(
     current_user: User = Depends(get_current_active_user),
 ):
     try:
-        record = service.create(db, payload)
+        record = service.create(db, payload, marked_by=current_user.id)
         _audit(request, background_tasks, current_user, "CREATE", "attendance", getattr(record, 'id', None), None, {"user_id": str(payload.user_id), "subject_id": str(payload.subject_id), "date": str(payload.date), "status": payload.status})
         return ResponseHandler.created(data=record, message="Attendance record created successfully")
     except Exception as ex:

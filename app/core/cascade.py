@@ -42,6 +42,7 @@ def cascade_on_user_delete(db: Session, user_id: UUID) -> None:
     from app.modules.auth.UserRole import UserRole
     from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
     from app.modules.class_session.ClassSession import ClassSession
+    from app.modules.class_schedule.ClassScheduleSlot import ClassScheduleSlot
     from app.modules.attendance.AttendanceRecord import AttendanceRecord
     from app.modules.face_encoding.FaceEncoding import FaceEncoding
     from app.modules.leave.LeaveRequest import LeaveRequest
@@ -50,6 +51,7 @@ def cascade_on_user_delete(db: Session, user_id: UUID) -> None:
     _soft_delete_children(db, UserRole, "user_id", user_id)
     _soft_delete_children(db, TeacherAssignment, "teacher_id", user_id)
     _soft_delete_children(db, ClassSession, "teacher_id", user_id)
+    _soft_delete_children(db, ClassScheduleSlot, "teacher_id", user_id)
     _soft_delete_children(db, AttendanceRecord, "user_id", user_id)
     _soft_delete_children(db, FaceEncoding, "user_id", user_id)
     _soft_delete_children(db, LeaveRequest, "student_id", user_id)
@@ -65,10 +67,12 @@ def cascade_on_program_delete(db: Session, program_id: UUID) -> None:
     from app.modules.program_semester_subject.ProgramSemesterSubject import ProgramSemesterSubject
     from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
     from app.modules.class_session.ClassSession import ClassSession
+    from app.modules.class_schedule.ClassScheduleSlot import ClassScheduleSlot
     from app.modules.leave.LeaveRequest import LeaveRequest
 
     _soft_delete_children(db, ProgramSemester, "program_id", program_id)
     _soft_delete_children(db, ProgramSemesterSubject, "program_id", program_id)
+    _soft_delete_children(db, ClassScheduleSlot, "program_id", program_id)
     _soft_delete_children(db, TeacherAssignment, "program_id", program_id)
     _soft_delete_children(db, ClassSession, "program_id", program_id)
     _soft_delete_children(db, LeaveRequest, "program_id", program_id)
@@ -83,10 +87,12 @@ def cascade_on_semester_delete(db: Session, semester_id: UUID) -> None:
     from app.modules.program_semester_subject.ProgramSemesterSubject import ProgramSemesterSubject
     from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
     from app.modules.class_session.ClassSession import ClassSession
+    from app.modules.class_schedule.ClassScheduleSlot import ClassScheduleSlot
     from app.modules.leave.LeaveRequest import LeaveRequest
 
     _soft_delete_children(db, ProgramSemester, "semester_id", semester_id)
     _soft_delete_children(db, ProgramSemesterSubject, "semester_id", semester_id)
+    _soft_delete_children(db, ClassScheduleSlot, "semester_id", semester_id)
     _soft_delete_children(db, TeacherAssignment, "semester_id", semester_id)
     _soft_delete_children(db, ClassSession, "semester_id", semester_id)
     _soft_delete_children(db, LeaveRequest, "semester_id", semester_id)
@@ -97,10 +103,12 @@ def cascade_on_subject_delete(db: Session, subject_id: UUID) -> None:
     from app.modules.program_semester_subject.ProgramSemesterSubject import ProgramSemesterSubject
     from app.modules.teacher_assignment.TeacherAssignment import TeacherAssignment
     from app.modules.class_session.ClassSession import ClassSession
+    from app.modules.class_schedule.ClassScheduleSlot import ClassScheduleSlot
     from app.modules.attendance.AttendanceRecord import AttendanceRecord
     from app.modules.leave.LeaveRequest import LeaveRequest
 
     _soft_delete_children(db, ProgramSemesterSubject, "subject_id", subject_id)
+    _soft_delete_children(db, ClassScheduleSlot, "subject_id", subject_id)
     _soft_delete_children(db, TeacherAssignment, "subject_id", subject_id)
     _soft_delete_children(db, ClassSession, "subject_id", subject_id)
     _soft_delete_children(db, AttendanceRecord, "subject_id", subject_id)
