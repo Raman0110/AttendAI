@@ -16,7 +16,9 @@ if config.config_file_name is not None:
 # Override sqlalchemy.url from settings if DATABASE_URL is set (covers .env using 5432 vs alembic.ini port)
 try:
     from app.core.config import get_settings
-    config.set_main_option("sqlalchemy.url", get_settings().DATABASE_URL)
+    # set_main_option goes through configparser interpolation, so escape "%"
+    _url = get_settings().DATABASE_URL.replace("%", "%%")
+    config.set_main_option("sqlalchemy.url", _url)
 except Exception:
     pass
 
